@@ -22,6 +22,7 @@ import javax.crypto.KeyGenerator
 import javax.crypto.Mac
 import javax.crypto.spec.GCMParameterSpec
 import javax.crypto.spec.SecretKeySpec
+import org.json.JSONArray
 import org.json.JSONObject
 
 class MainActivity : Activity() {
@@ -116,17 +117,49 @@ class MainActivity : Activity() {
 
                 card.innerHTML = `
                     <div class="sectionhead">
-                        <b>الرصيد المتاح USDT</b>
-                        <span class="muted" id="balanceStatus">لم يتم التحديث</span>
+                        <b>إجمالي أرصدة Binance</b>
+                        <span class="muted" id="balanceStatus">
+                            لم يتم التحديث
+                        </span>
                     </div>
+
                     <div class="stat">
                         <strong id="usdtBalance" dir="ltr"
-                            style="font-size:25px">--</strong>
-                        <span>الرصيد المتاح في حساب Binance</span>
+                            style="font-size:27px">--</strong>
+                        <span>الإجمالي التقديري بعملة USDT</span>
                     </div>
-                    <div class="actions">
-                        <button id="refreshBalance"
-                            class="btn">تحديث الرصيد</button>
+
+                    <div style="
+                        display:grid;
+                        grid-template-columns:1fr 1fr;
+                        gap:10px;
+                        margin-top:14px;
+                    ">
+                        <div class="stat">
+                            <strong id="spotBalance" dir="ltr">--</strong>
+                            <span>Spot</span>
+                        </div>
+
+                        <div class="stat">
+                            <strong id="fundingBalance" dir="ltr">--</strong>
+                            <span>Funding</span>
+                        </div>
+
+                        <div class="stat">
+                            <strong id="earnBalance" dir="ltr">--</strong>
+                            <span>Earn</span>
+                        </div>
+
+                        <div class="stat">
+                            <strong id="totalBalance" dir="ltr">--</strong>
+                            <span>مجموع المحافظ</span>
+                        </div>
+                    </div>
+
+                    <div class="actions" style="margin-top:14px">
+                        <button id="refreshBalance" class="btn">
+                            تحديث جميع الأرصدة
+                        </button>
                     </div>
                 `;
 
@@ -234,6 +267,123 @@ class MainActivity : Activity() {
         )
     }
 
+    private fun signQuery(
+        query: String,
+        secret: String
+    ): String {
+        val mac = Mac.getInstance("HmacSHA256")
+
+        mac.init(
+            SecretKeySpec(
+                secret.toByteArray(Charsets.UTF_8),
+                "HmacSHA256"
+            )
+        )
+
+        return mac.doFinal(
+            query.toByteArray(Charsets.UTF_8)
+        ).joinToString("") {
+            String.format(
+                Locale.US,
+                "%02x",
+                it.toInt() and 0xff
+            )
+        }
+    }
+
+    private fun signedRequest(
+        method: String,
+        path: String,
+        params: String,
+        key: String,
+        secret: String
+    ): String {
+        var connection: HttpURLConnection? = null
+
+        try {
+            val timestamp = System.currentTimeMillis()
+
+            val query = if (params.isBlank()) {
+                "timestamp=$timestamp&recvWindow=10000"
+            } else {
+                "$params&timestamp=$timestamp&recvWindow=10000"
+            }
+
+            val signature = signQuery(query, secret)
+
+            val url = URL(
+                "https://api.binance.com$path?$query&signature=$signature"
+            )
+
+            connection = url.openConnection() as HttpURLConnection
+            connection.requestMethod = method
+            connection.connectTimeout = 15000
+            connection.readTimeout = 15000
+
+            connection.setRequestProperty("X-MBX-APIKEY", key)
+            connection.setRequestProperty(
+                "Accept",
+                "application/json"
+            )
+
+            val code = connection.responseCode
+
+            val stream = if (code in 200..299) {
+                connection.inputStream
+            } else {
+                connection.errorStream
+            }
+
+            val body = stream?.bufferedReader()?.use {
+                it.readText()
+            } ?: ""
+
+            if (code !in 200..299) {
+                throw Exception("HTTP $code: $body")
+            }
+
+            return body
+
+        } finally {
+            connection?.disconnect()
+        }
+    }
+
+    private fun publicRequest(path: String): String {
+        var connection: HttpURLConnection? = null
+
+        try {
+            connection = URL(
+                "https://api.binance.com$path"
+            ).openConnection() as HttpURLConnection
+
+            connection.requestMethod = "GET"
+            connection.connectTimeout = 10000
+            connection.readTimeout = 10000
+
+            val code = connection.responseCode
+
+            if (code !in 200..299) {
+                throw Exception("HTTP $code")
+            }
+
+            return connection.inputStream
+                .bufferedReader()
+                .use { it.readText() }
+
+        } finally {
+            connection?.disconnect()
+        }
+    }
+
+    private fun formatAmount(value: Double): String {
+        return String.format(
+            Locale.US,
+            "%.8f",
+            value
+        ).trimEnd('0').trimEnd('.').ifEmpty { "0" }
+    }
+
     private fun updateApiStatus(message: String) {
         runOnUiThread {
             if (!::web.isInitialized) return@runOnUiThread
@@ -253,27 +403,142 @@ class MainActivity : Activity() {
     }
 
     private fun updateBalanceDisplay(
-        balance: String,
+        total: String,
+        spot: String,
+        funding: String,
+        earn: String,
         status: String
     ) {
         runOnUiThread {
             if (!::web.isInitialized) return@runOnUiThread
 
-            val safeBalance = JSONObject.quote(balance)
-            val safeStatus = JSONObject.quote(status)
+            val jsTotal = JSONObject.quote(total)
+            val jsSpot = JSONObject.quote(spot)
+            val jsFunding = JSONObject.quote(funding)
+            val jsEarn = JSONObject.quote(earn)
+            val jsStatus = JSONObject.quote(status)
 
             web.evaluateJavascript(
                 """
                 (function(){
-                    var el = document.getElementById('usdtBalance');
-                    var st = document.getElementById('balanceStatus');
-                    if(el) el.textContent = $safeBalance;
-                    if(st) st.textContent = $safeStatus;
+                    function put(id, value){
+                        var el = document.getElementById(id);
+                        if(el) el.textContent = value;
+                    }
+
+                    put('usdtBalance', $jsTotal);
+                    put('totalBalance', $jsTotal);
+                    put('spotBalance', $jsSpot);
+                    put('fundingBalance', $jsFunding);
+                    put('earnBalance', $jsEarn);
+                    put('balanceStatus', $jsStatus);
                 })();
                 """.trimIndent(),
                 null
             )
         }
+    }
+
+    private data class WalletValues(
+        var spot: Double? = null,
+        var funding: Double? = null
+    )
+
+    private fun readSpotAndFunding(
+        key: String,
+        secret: String
+    ): WalletValues {
+        val result = WalletValues()
+
+        // قراءة قيمة المحافظ بعملة USDT من واجهة Binance.
+        val response = signedRequest(
+            "GET",
+            "/sapi/v1/asset/wallet/balance",
+            "quoteAsset=USDT&needBalanceDetail=false",
+            key,
+            secret
+        )
+
+        val wallets = JSONArray(response)
+
+        for (i in 0 until wallets.length()) {
+            val wallet = wallets.getJSONObject(i)
+
+            val name = wallet.optString("walletName", "")
+                .trim()
+                .lowercase(Locale.US)
+
+            val balance = wallet.optString("balance", "")
+                .toDoubleOrNull()
+
+            if (balance != null) {
+                if (name == "spot") {
+                    result.spot = balance
+                }
+
+                if (name == "funding") {
+                    result.funding = balance
+                }
+            }
+        }
+
+        return result
+    }
+
+    private fun readEarnBalance(
+        key: String,
+        secret: String
+    ): Double {
+        val response = signedRequest(
+            "GET",
+            "/sapi/v1/simple-earn/account",
+            "",
+            key,
+            secret
+        )
+
+        val json = JSONObject(response)
+
+        return json.optString(
+            "totalAmountInUSDT",
+            "0"
+        ).toDoubleOrNull()
+            ?: throw Exception("قيمة Earn غير متاحة")
+    }
+
+    private fun readFundingFallback(
+        key: String,
+        secret: String
+    ): Double {
+        // بديل احتياطي إذا لم تُرجع واجهة المحافظ Funding.
+        val response = signedRequest(
+            "POST",
+            "/sapi/v1/asset/get-funding-asset",
+            "needBtcValuation=true",
+            key,
+            secret
+        )
+
+        val assets = JSONArray(response)
+
+        var totalBtc = 0.0
+
+        for (i in 0 until assets.length()) {
+            val item = assets.getJSONObject(i)
+
+            totalBtc += item.optString(
+                "btcValuation",
+                "0"
+            ).toDoubleOrNull() ?: 0.0
+        }
+
+        val ticker = JSONObject(
+            publicRequest("/api/v3/ticker/price?symbol=BTCUSDT")
+        )
+
+        val btcPrice = ticker.getString("price").toDouble()
+
+        return totalBtc * btcPrice
     }
 
     inner class Bridge {
@@ -322,60 +587,24 @@ class MainActivity : Activity() {
             updateApiStatus("جارٍ اختبار الاتصال مع Binance...")
 
             executor.execute {
-                var connection: HttpURLConnection? = null
-
                 try {
                     val key = decrypt(encryptedKey)
                     val secret = decrypt(encryptedSecret)
 
-                    val timestamp = System.currentTimeMillis()
-                    val query = "timestamp=$timestamp&recvWindow=5000"
-
-                    val mac = Mac.getInstance("HmacSHA256")
-                    mac.init(
-                        SecretKeySpec(
-                            secret.toByteArray(Charsets.UTF_8),
-                            "HmacSHA256"
-                        )
+                    signedRequest(
+                        "GET",
+                        "/api/v3/account",
+                        "",
+                        key,
+                        secret
                     )
 
-                    val signature = mac
-                        .doFinal(query.toByteArray(Charsets.UTF_8))
-                        .joinToString("") {
-                            String.format(
-                                Locale.US,
-                                "%02x",
-                                it.toInt() and 0xff
-                            )
-                        }
+                    updateApiStatus("نجح الاتصال بحساب Binance")
 
-                    val url = URL(
-                        "https://api.binance.com/api/v3/account?" +
-                            query + "&signature=" + signature
-                    )
-
-                    connection = url.openConnection() as HttpURLConnection
-                    connection.requestMethod = "GET"
-                    connection.connectTimeout = 10000
-                    connection.readTimeout = 10000
-                    connection.setRequestProperty("X-MBX-APIKEY", key)
-                    connection.setRequestProperty("Accept", "application/json")
-
-                    val responseCode = connection.responseCode
-
-                    if (responseCode == 200) {
-                        updateApiStatus("نجح الاتصال بحساب Binance")
-                    } else {
-                        updateApiStatus(
-                            "فشل الاتصال: HTTP $responseCode"
-                        )
-                    }
                 } catch (e: Exception) {
                     updateApiStatus(
-                        "تعذر الاتصال: تحقق من الإنترنت والمفاتيح"
+                        "فشل الاتصال: تحقق من المفاتيح والصلاحيات والإنترنت"
                     )
-                } finally {
-                    connection?.disconnect()
                 }
             }
 
@@ -390,107 +619,53 @@ class MainActivity : Activity() {
             if (encryptedKey.isNullOrBlank() ||
                 encryptedSecret.isNullOrBlank()
             ) {
-                updateBalanceDisplay("--", "احفظ مفاتيح API أولاً")
+                updateBalanceDisplay(
+                    "--", "--", "--", "--",
+                    "احفظ مفاتيح API أولاً"
+                )
                 return false
             }
 
-            updateBalanceDisplay("--", "جارٍ تحديث الرصيد...")
+            updateBalanceDisplay(
+                "--", "--", "--", "--",
+                "جارٍ قراءة المحافظ الثلاث..."
+            )
 
             executor.execute {
-                var connection: HttpURLConnection? = null
-
                 try {
                     val key = decrypt(encryptedKey)
                     val secret = decrypt(encryptedSecret)
 
-                    val query =
-                        "timestamp=${System.currentTimeMillis()}&recvWindow=5000"
+                    val wallets = readSpotAndFunding(key, secret)
 
-                    val mac = Mac.getInstance("HmacSHA256")
-                    mac.init(
-                        SecretKeySpec(
-                            secret.toByteArray(Charsets.UTF_8),
-                            "HmacSHA256"
+                    val spot = wallets.spot
+                        ?: throw Exception(
+                            "لم تُرجع Binance رصيد Spot"
                         )
+
+                    val funding = wallets.funding
+                        ?: readFundingFallback(key, secret)
+
+                    val earn = readEarnBalance(key, secret)
+
+                    val total = spot + funding + earn
+
+                    updateBalanceDisplay(
+                        formatAmount(total),
+                        formatAmount(spot),
+                        formatAmount(funding),
+                        formatAmount(earn),
+                        "تمت قراءة المحافظ الثلاث بنجاح"
                     )
-
-                    val signature = mac
-                        .doFinal(query.toByteArray(Charsets.UTF_8))
-                        .joinToString("") {
-                            String.format(
-                                Locale.US,
-                                "%02x",
-                                it.toInt() and 0xff
-                            )
-                        }
-
-                    val url = URL(
-                        "https://api.binance.com/api/v3/account?" +
-                            query + "&signature=" + signature
-                    )
-
-                    connection = url.openConnection() as HttpURLConnection
-                    connection.requestMethod = "GET"
-                    connection.connectTimeout = 10000
-                    connection.readTimeout = 10000
-
-                    connection.setRequestProperty(
-                        "X-MBX-APIKEY",
-                        key
-                    )
-
-                    connection.setRequestProperty(
-                        "Accept",
-                        "application/json"
-                    )
-
-                    val responseCode = connection.responseCode
-
-                    if (responseCode == 200) {
-                        val response = connection.inputStream
-                            .bufferedReader()
-                            .use { it.readText() }
-
-                        val balances = JSONObject(response)
-                            .getJSONArray("balances")
-
-                        var available = 0.0
-
-                        for (i in 0 until balances.length()) {
-                            val item = balances.getJSONObject(i)
-
-                            if (item.getString("asset") == "USDT") {
-                                available = item
-                                    .getString("free")
-                                    .toDouble()
-                                break
-                            }
-                        }
-
-                        val formatted = String.format(
-                            Locale.US,
-                            "%.8f",
-                            available
-                        ).trimEnd('0').trimEnd('.').ifEmpty { "0" }
-
-                        updateBalanceDisplay(
-                            formatted,
-                            "تم تحديث الرصيد بنجاح"
-                        )
-                    } else {
-                        updateBalanceDisplay(
-                            "--",
-                            "فشل قراءة الرصيد: HTTP $responseCode"
-                        )
-                    }
 
                 } catch (e: Exception) {
                     updateBalanceDisplay(
                         "--",
-                        "تعذرت قراءة الرصيد، تحقق من الاتصال والصلاحيات"
+                        "--",
+                        "--",
+                        "--",
+                        "تعذرت قراءة جميع المحافظ: ${e.message ?: "تحقق من صلاحيات API"}"
                     )
-                } finally {
-                    connection?.disconnect()
                 }
             }
 
