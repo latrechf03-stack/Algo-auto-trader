@@ -13,7 +13,6 @@ import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.Base64
 import android.net.Uri
-import android.widget.Toast
 import java.net.HttpURLConnection
 import java.net.URL
 import java.util.Locale
@@ -42,7 +41,6 @@ class MainActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-
         setupWebView()
     }
 
@@ -54,21 +52,23 @@ class MainActivity : Activity() {
             domStorageEnabled = true
             allowFileAccess = true
             allowContentAccess = false
-
             allowFileAccessFromFileURLs = false
             allowUniversalAccessFromFileURLs = false
         }
 
-        web.webViewClient = WebViewClient()
+        web.webViewClient = object : WebViewClient() {
+            override fun onPageFinished(view: WebView?, url: String?) {
+                super.onPageFinished(view, url)
+                installBalanceCard()
+            }
+        }
 
         web.webChromeClient = object : WebChromeClient() {
-
             override fun onShowFileChooser(
                 view: WebView?,
                 callback: ValueCallback<Array<Uri>>?,
                 params: FileChooserParams?
             ): Boolean {
-
                 fileChooser?.onReceiveValue(null)
                 fileChooser = callback
 
@@ -92,10 +92,56 @@ class MainActivity : Activity() {
         }
 
         web.addJavascriptInterface(Bridge(), "AlgoNative")
-
         setContentView(web)
-
         web.loadUrl("file:///android_asset/index.html")
+    }
+
+    private fun installBalanceCard() {
+        if (!::web.isInitialized) return
+
+        web.evaluateJavascript(
+            """
+            (function(){
+                if(document.getElementById('nativeBalanceCard')) return;
+
+                var api = document.getElementById('apiStatus');
+                if(!api) return;
+
+                var parent = api.closest('.card');
+                if(!parent) return;
+
+                var card = document.createElement('section');
+                card.id = 'nativeBalanceCard';
+                card.className = 'card';
+
+                card.innerHTML = `
+                    <div class="sectionhead">
+                        <b>الرصيد المتاح USDT</b>
+                        <span class="muted" id="balanceStatus">لم يتم التحديث</span>
+                    </div>
+                    <div class="stat">
+                        <strong id="usdtBalance" dir="ltr"
+                            style="font-size:25px">--</strong>
+                        <span>الرصيد المتاح في حساب Binance</span>
+                    </div>
+                    <div class="actions">
+                        <button id="refreshBalance"
+                            class="btn">تحديث الرصيد</button>
+                    </div>
+                `;
+
+                parent.insertAdjacentElement('afterend', card);
+
+                document.getElementById('refreshBalance')
+                    .addEventListener('click', function(){
+                        if(window.AlgoNative){
+                            window.AlgoNative.refreshUsdtBalance();
+                        }
+                    });
+            })();
+            """.trimIndent(),
+            null
+        )
     }
 
     override fun onActivityResult(
@@ -106,10 +152,8 @@ class MainActivity : Activity() {
         super.onActivityResult(requestCode, resultCode, data)
 
         if (requestCode == pickFile) {
-
             val result = if (
-                resultCode == RESULT_OK &&
-                data?.data != null
+                resultCode == RESULT_OK && data?.data != null
             ) {
                 arrayOf(data.data!!)
             } else {
@@ -121,14 +165,10 @@ class MainActivity : Activity() {
         }
     }
 
-    // إنشاء أو استرجاع مفتاح التشفير من Android Keystore
     private fun aesKey(): java.security.Key {
-
         val keyStore = java.security.KeyStore
             .getInstance("AndroidKeyStore")
-            .apply {
-                load(null)
-            }
+            .apply { load(null) }
 
         if (keyStore.containsAlias(alias)) {
             return keyStore.getKey(alias, null)
@@ -156,17 +196,13 @@ class MainActivity : Activity() {
         return generator.generateKey()
     }
 
-    // تشفير البيانات
     private fun encrypt(value: String): String {
-
         val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+        cipher.init(Cipher.ENCRYPT_MODE, aesKey())
 
-        cipher.init(
-            Cipher.ENCRYPT_MODE,
-            aesKey()
+        val encrypted = cipher.doFinal(
+            value.toByteArray(Charsets.UTF_8)
         )
-
-        val encrypted = cipher.doFinal(value.toByteArray(Charsets.UTF_8))
 
         return Base64.encodeToString(
             cipher.iv + encrypted,
@@ -174,9 +210,7 @@ class MainActivity : Activity() {
         )
     }
 
-    // فك التشفير
     private fun decrypt(value: String): String {
-
         val bytes = Base64.decode(value, Base64.NO_WRAP)
 
         require(bytes.size > 12) {
@@ -201,7 +235,6 @@ class MainActivity : Activity() {
     }
 
     private fun updateApiStatus(message: String) {
-
         runOnUiThread {
             if (!::web.isInitialized) return@runOnUiThread
 
@@ -219,14 +252,35 @@ class MainActivity : Activity() {
         }
     }
 
+    private fun updateBalanceDisplay(
+        balance: String,
+        status: String
+    ) {
+        runOnUiThread {
+            if (!::web.isInitialized) return@runOnUiThread
+
+            val safeBalance = JSONObject.quote(balance)
+            val safeStatus = JSONObject.quote(status)
+
+            web.evaluateJavascript(
+                """
+                (function(){
+                    var el = document.getElementById('usdtBalance');
+                    var st = document.getElementById('balanceStatus');
+                    if(el) el.textContent = $safeBalance;
+                    if(st) st.textContent = $safeStatus;
+                })();
+                """.trimIndent(),
+                null
+            )
+        }
+    }
+
     inner class Bridge {
 
-        // حفظ مفاتيح Binance مشفرة
         @JavascriptInterface
         fun saveApiKeys(key: String, secret: String): Boolean {
-
             return try {
-
                 if (key.isBlank() || secret.isBlank()) {
                     updateApiStatus("أدخل المفتاحين أولاً")
                     return false
@@ -247,18 +301,14 @@ class MainActivity : Activity() {
                 }
 
                 saved
-
             } catch (e: Exception) {
-
                 updateApiStatus("خطأ أثناء حفظ المفاتيح")
                 false
             }
         }
 
-        // اختبار الاتصال دون تجميد واجهة التطبيق
         @JavascriptInterface
         fun testBinanceConnection(): Boolean {
-
             val encryptedKey = prefs.getString("key", null)
             val encryptedSecret = prefs.getString("secret", null)
 
@@ -272,19 +322,16 @@ class MainActivity : Activity() {
             updateApiStatus("جارٍ اختبار الاتصال مع Binance...")
 
             executor.execute {
+                var connection: HttpURLConnection? = null
 
                 try {
-
                     val key = decrypt(encryptedKey)
                     val secret = decrypt(encryptedSecret)
 
                     val timestamp = System.currentTimeMillis()
-
-                    val query =
-                        "timestamp=$timestamp&recvWindow=5000"
+                    val query = "timestamp=$timestamp&recvWindow=5000"
 
                     val mac = Mac.getInstance("HmacSHA256")
-
                     mac.init(
                         SecretKeySpec(
                             secret.toByteArray(Charsets.UTF_8),
@@ -304,85 +351,154 @@ class MainActivity : Activity() {
 
                     val url = URL(
                         "https://api.binance.com/api/v3/account?" +
-                            query +
-                            "&signature=" +
-                            signature
+                            query + "&signature=" + signature
                     )
 
-                    val connection =
-                        url.openConnection() as HttpURLConnection
+                    connection = url.openConnection() as HttpURLConnection
+                    connection.requestMethod = "GET"
+                    connection.connectTimeout = 10000
+                    connection.readTimeout = 10000
+                    connection.setRequestProperty("X-MBX-APIKEY", key)
+                    connection.setRequestProperty("Accept", "application/json")
 
-                    try {
+                    val responseCode = connection.responseCode
 
-                        connection.requestMethod = "GET"
-                        connection.connectTimeout = 10000
-                        connection.readTimeout = 10000
-
-                        connection.setRequestProperty(
-                            "X-MBX-APIKEY",
-                            key
+                    if (responseCode == 200) {
+                        updateApiStatus("نجح الاتصال بحساب Binance")
+                    } else {
+                        updateApiStatus(
+                            "فشل الاتصال: HTTP $responseCode"
                         )
-
-                        connection.setRequestProperty(
-                            "Accept",
-                            "application/json"
-                        )
-
-                        val responseCode = connection.responseCode
-
-                        if (responseCode == 200) {
-
-                            updateApiStatus(
-                                "نجح الاتصال بحساب Binance"
-                            )
-
-                        } else {
-
-                            val errorText = try {
-                                connection.errorStream
-                                    ?.bufferedReader()
-                                    ?.use { it.readText() }
-                                    .orEmpty()
-                            } catch (e: Exception) {
-                                ""
-                            }
-
-                            val message = when (responseCode) {
-                                401 -> "مفتاح API غير صحيح أو غير مصرح"
-                                403 -> "تم رفض الاتصال من Binance"
-                                429 -> "طلبات كثيرة، حاول لاحقاً"
-                                -1021 -> "اختلاف توقيت الجهاز عن Binance"
-                                else -> "فشل الاتصال: HTTP $responseCode"
-                            }
-
-                            updateApiStatus(
-                                if (errorText.isNotBlank()) {
-                                    message
-                                } else {
-                                    message
-                                }
-                            )
-                        }
-
-                    } finally {
-                        connection.disconnect()
                     }
-
                 } catch (e: Exception) {
-
                     updateApiStatus(
                         "تعذر الاتصال: تحقق من الإنترنت والمفاتيح"
                     )
+                } finally {
+                    connection?.disconnect()
                 }
             }
 
-            // تعني أن عملية الاختبار بدأت، وليس أنها نجحت.
+            return true
+        }
+
+        @JavascriptInterface
+        fun refreshUsdtBalance(): Boolean {
+            val encryptedKey = prefs.getString("key", null)
+            val encryptedSecret = prefs.getString("secret", null)
+
+            if (encryptedKey.isNullOrBlank() ||
+                encryptedSecret.isNullOrBlank()
+            ) {
+                updateBalanceDisplay("--", "احفظ مفاتيح API أولاً")
+                return false
+            }
+
+            updateBalanceDisplay("--", "جارٍ تحديث الرصيد...")
+
+            executor.execute {
+                var connection: HttpURLConnection? = null
+
+                try {
+                    val key = decrypt(encryptedKey)
+                    val secret = decrypt(encryptedSecret)
+
+                    val query =
+                        "timestamp=${System.currentTimeMillis()}&recvWindow=5000"
+
+                    val mac = Mac.getInstance("HmacSHA256")
+                    mac.init(
+                        SecretKeySpec(
+                            secret.toByteArray(Charsets.UTF_8),
+                            "HmacSHA256"
+                        )
+                    )
+
+                    val signature = mac
+                        .doFinal(query.toByteArray(Charsets.UTF_8))
+                        .joinToString("") {
+                            String.format(
+                                Locale.US,
+                                "%02x",
+                                it.toInt() and 0xff
+                            )
+                        }
+
+                    val url = URL(
+                        "https://api.binance.com/api/v3/account?" +
+                            query + "&signature=" + signature
+                    )
+
+                    connection = url.openConnection() as HttpURLConnection
+                    connection.requestMethod = "GET"
+                    connection.connectTimeout = 10000
+                    connection.readTimeout = 10000
+
+                    connection.setRequestProperty(
+                        "X-MBX-APIKEY",
+                        key
+                    )
+
+                    connection.setRequestProperty(
+                        "Accept",
+                        "application/json"
+                    )
+
+                    val responseCode = connection.responseCode
+
+                    if (responseCode == 200) {
+                        val response = connection.inputStream
+                            .bufferedReader()
+                            .use { it.readText() }
+
+                        val balances = JSONObject(response)
+                            .getJSONArray("balances")
+
+                        var available = 0.0
+
+                        for (i in 0 until balances.length()) {
+                            val item = balances.getJSONObject(i)
+
+                            if (item.getString("asset") == "USDT") {
+                                available = item
+                                    .getString("free")
+                                    .toDouble()
+                                break
+                            }
+                        }
+
+                        val formatted = String.format(
+                            Locale.US,
+                            "%.8f",
+                            available
+                        ).trimEnd('0').trimEnd('.').ifEmpty { "0" }
+
+                        updateBalanceDisplay(
+                            formatted,
+                            "تم تحديث الرصيد بنجاح"
+                        )
+                    } else {
+                        updateBalanceDisplay(
+                            "--",
+                            "فشل قراءة الرصيد: HTTP $responseCode"
+                        )
+                    }
+
+                } catch (e: Exception) {
+                    updateBalanceDisplay(
+                        "--",
+                        "تعذرت قراءة الرصيد، تحقق من الاتصال والصلاحيات"
+                    )
+                } finally {
+                    connection?.disconnect()
+                }
+            }
+
             return true
         }
     }
 
     override fun onDestroy() {
-
         executor.shutdownNow()
 
         if (::web.isInitialized) {
