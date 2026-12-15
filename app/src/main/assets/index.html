@@ -77,6 +77,10 @@ button:disabled{opacity:.4;cursor:not-allowed}
   <div class="stat" style="margin-bottom:8px">
     <strong id="usdtBalance">--</strong><span>إجمالي رأس المال المعتمد (USDT)</span>
   </div>
+  <div class="grid" style="margin-bottom:8px">
+    <div class="stat"><strong id="perTradeCapital">--</strong><span>حصة الصفقة الواحدة (1/10)</span></div>
+    <div class="stat"><strong id="allocatedCapital">--</strong><span>مجموع الحصص العشر (USDT)</span></div>
+  </div>
   <div class="grid">
     <div class="stat"><strong id="spotBalance">--</strong><span>Spot</span></div>
     <div class="stat"><strong id="fundingBalance">--</strong><span>Funding</span></div>
@@ -155,6 +159,24 @@ function setConnection(ok,text){
   $('dot').className=ok?'dot on':'dot';
   $('connection').textContent=text;
 }
+function updateCapitalAllocation(totalText){
+  const total=Number(String(totalText).replace(/,/g,''));
+  if(!Number.isFinite(total)||total<0){
+    $('perTradeCapital').textContent='--';
+    $('allocatedCapital').textContent='--';
+    $('usedCapital').textContent='--';
+    $('freeCapital').textContent='--';
+    return;
+  }
+  const perTrade=total/10;
+  const fmt=n=>n.toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:8});
+  $('perTradeCapital').textContent=fmt(perTrade);
+  $('allocatedCapital').textContent=fmt(perTrade*10);
+  // محرك التداول لم يُفعّل بعد؛ لا توجد حصص مستخدمة.
+  $('usedCapital').textContent='0.00';
+  $('freeCapital').textContent=fmt(total);
+}
+window.updateCapitalAllocation=updateCapitalAllocation;
 function escapeHTML(value){
   return String(value).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 }
@@ -227,6 +249,7 @@ try{
   if(Array.isArray(saved))symbols=saved;
 }catch(e){}
 showSymbols();
+updateCapitalAllocation('--');
 setConnection(false,'غير متصل');
 </script>
 </body>
