@@ -1,0 +1,129 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<meta name="theme-color" content="#090e19"><title>ALGO Scan — Binance Spot</title>
+<style>
+:root{--bg:#090e19;--panel:#111a2a;--panel2:#0d1523;--line:#233148;--muted:#8fa0b8;--text:#edf3ff;--green:#20c997;--red:#ff5d75;--blue:#62a7ff;--gold:#f5c451}
+*{box-sizing:border-box}body{margin:0;background:radial-gradient(ellipse at 80% -10%,#182b48 0,transparent 38%),var(--bg);color:var(--text);font-family:system-ui,-apple-system,"Segoe UI",sans-serif}
+.wrap{max-width:980px;margin:auto;padding:16px 13px 40px}.top{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:14px}.brand{display:flex;align-items:center;gap:10px}.logo{width:40px;height:40px;border-radius:13px;background:linear-gradient(135deg,#1fbc9a,#2784df);display:grid;place-items:center;font-weight:900;color:#06131c}.brand h1{font-size:19px;margin:0}.brand small{display:block;color:var(--muted);font-size:11px;margin-top:2px}.pill{border:1px solid var(--line);border-radius:30px;padding:7px 10px;color:var(--muted);font-size:11px;white-space:nowrap}.statusdot{display:inline-block;width:7px;height:7px;border-radius:50%;background:var(--red);margin-left:5px}.statusdot.on{background:var(--green);box-shadow:0 0 9px #20c99788}
+.card{background:linear-gradient(160deg,#131e30,#0e1726);border:1px solid var(--line);border-radius:17px;padding:14px;margin-bottom:12px;box-shadow:0 10px 30px #0002}.sectionhead{display:flex;align-items:center;justify-content:space-between;margin-bottom:12px}.sectionhead b{font-size:14px}.muted{color:var(--muted);font-size:11px}.controls{display:grid;grid-template-columns:1fr 1fr;gap:10px}.field label{display:block;color:var(--muted);font-size:11px;margin:0 0 6px}.select,button{font:inherit;color:var(--text);background:#0a1220;border:1px solid #2a3b55;border-radius:10px;padding:10px;width:100%;outline:none}.select{font-size:13px}.checks{display:flex;gap:7px;flex-wrap:wrap}.tf{display:flex;align-items:center;gap:6px;background:#0a1220;border:1px solid #26364e;border-radius:9px;padding:8px 10px;font-size:12px}.tf input{accent-color:var(--green)}.actions{display:flex;gap:8px;margin-top:12px}.btn{border:0;background:linear-gradient(135deg,#18b88d,#1687c8);font-weight:750;color:#04151a;cursor:pointer}.btn.secondary{background:#18263a;border:1px solid #2b405d;color:var(--text)}.btn:disabled{opacity:.5}.stats{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}.stat{background:#0a1321;border:1px solid #1e2c40;border-radius:12px;padding:10px}.stat strong{font-size:18px;display:block}.stat span{font-size:10px;color:var(--muted)}.progress{height:5px;background:#1b2940;border-radius:9px;overflow:hidden;margin-top:10px}.bar{height:100%;width:0;background:linear-gradient(90deg,#19c995,#55a9ff);transition:width .2s}.filters{display:flex;gap:7px;overflow:auto;padding-bottom:3px}.filter{white-space:nowrap;width:auto;padding:7px 11px;font-size:11px}.filter.active{background:#123a3a;border-color:#1b9e7d;color:#75f0c9}.results{display:flex;flex-direction:column;gap:8px}.item{display:flex;align-items:center;justify-content:space-between;gap:8px;background:#0b1422;border:1px solid #22324a;border-radius:13px;padding:11px 12px}.coin{font-weight:800;font-size:14px;direction:ltr;text-align:right}.meta{font-size:10px;color:var(--muted);margin-top:4px}.tag{font-size:10px;border-radius:7px;padding:5px 8px;background:#123c34;color:#6af0c0;white-space:nowrap}.tag.c2{background:#45351a;color:#ffd477}.tag.off{background:#34202a;color:#ff93a5}.right{display:flex;align-items:center;gap:7px}.empty{text-align:center;padding:27px 10px;color:var(--muted);font-size:12px}.logbtn{width:auto;padding:7px 10px;font-size:11px}.note{font-size:10px;color:#8fa0b8;line-height:1.8;margin-top:10px}.foot{font-size:10px;color:#70819a;text-align:center;margin-top:15px;line-height:1.8}.danger{color:#ff9cac}.hidden{display:none!important}
+@media(min-width:650px){.controls{grid-template-columns:repeat(4,1fr)}.wrap{padding-top:24px}.card{padding:17px}.stats{grid-template-columns:repeat(4,1fr)}}
+</style></head>
+<body><div class="wrap">
+<header class="top"><div class="brand"><div class="logo">AS</div><div><h1>ALGO SCAN</h1><small>BINANCE SPOT · USDT</small></div></div><div class="pill"><i id="dot" class="statusdot"></i><span id="conn">غير متصل</span></div></header>
+<section class="card">
+<div class="sectionhead"><b>التشغيل</b><span class="muted" id="liststatus">لم تُرفع قائمة العملات</span></div>
+<div class="field"><label for="csvFile">رفع قائمة العملات CSV — القائمة المرفوعة فقط</label><input id="csvFile" type="file" accept=".csv,text/csv" class="select"><div class="note" id="csvInfo">مثال: BTCUSDT, ETHUSDT</div></div>
+<div class="actions"><button id="start" class="btn">▶ START</button><button id="stop" class="btn secondary" disabled>■ STOP</button></div>
+<div class="note" id="loadmsg">ارفع ملف CSV أولاً. الفريم 4 ساعات.</div><div class="progress"><div id="bar" class="bar"></div></div>
+</section>
+<section class="card"><div class="sectionhead"><b>إعدادات اتصال Binance</b><span class="muted" id="apiStatus">غير متصل</span></div>
+<div class="field"><label for="apiKey">API Key</label><input id="apiKey" class="select" type="text" autocomplete="off" placeholder="Binance API Key"></div>
+<div class="field" style="margin-top:9px"><label for="secretKey">Secret Key</label><input id="secretKey" class="select" type="password" autocomplete="new-password" placeholder="Binance Secret Key"></div>
+<div class="actions"><button id="saveKeys" class="btn secondary">حفظ المفاتيح المشفر</button><button id="testKeys" class="btn">اختبار الاتصال</button></div>
+<div class="note">عطّل صلاحية السحب Withdraw. هذه النسخة لا تنفذ صفقات حقيقية.</div></section>
+<section class="card"><div class="sectionhead"><b>إعدادات OCO</b><span class="muted">للأوامر الجديدة</span></div><div class="field"><label for="gap">هامش Stop Limit (%)</label><input id="gap" class="select" type="number" min="0.01" max="5" step="0.01" value="0.20"></div><div class="note">الافتراضي 0.20% ويحفظ محلياً.</div></section>
+<section class="card"><div class="sectionhead"><b>مؤشرات التشغيل</b><span class="muted" id="lastscan">لم يبدأ المسح بعد</span></div>
+ <div class="stats"><div class="stat"><strong id="pairs">—</strong><span>أزواج في القائمة</span></div><div class="stat"><strong id="loaded">0</strong><span>تم تحميلها</span></div><div class="stat"><strong id="livecount">0</strong><span>إشارات حية الآن</span></div><div class="stat"><strong id="savedcount">0</strong><span>إشارات محفوظة</span></div></div>
+</section>
+<section class="card"><div class="sectionhead"><b>الإشارات والنتائج</b><button class="logbtn secondary" id="showall">عرض السجل</button></div>
+ <div class="filters"><button class="filter active" data-filter="all">الكل</button><button class="filter" data-filter="live">حية الآن</button><button class="filter" data-filter="gone">اختفت</button><button class="filter" data-filter="case1">الحالة الأولى</button><button class="filter" data-filter="case2">الحالة الثانية</button></div>
+ <div id="results" class="results"><div class="empty">شغّل الماسح لبدء البحث عن التقاطعات الحية.</div></div>
+ <div class="note">السجل محفوظ محلياً على هذا الجهاز. لا تُحذف الإشارة عند اختفائها؛ تتحول حالتها إلى «اختفت» مع الاحتفاظ بوقت ظهورها.</div>
+</section>
+<div class="foot">هذا ماسح إشارات فنية وليس توصية بالشراء أو البيع. التقاطع الحي قد يختفي قبل إغلاق الشمعة.</div>
+</div>
+<script>
+(()=>{
+const TFS=['4h'], LIMIT=180, STORE='algo_scan_history_v1', SETTINGS='algo_scan_settings_v1';
+let symbols=[], data=new Map(), sockets=[], running=false, timer=null, loading=false, loaded=0, filter='all', showHistory=false, scanBusy=false;
+let history=JSON.parse(localStorage.getItem(STORE)||'[]');
+const $=id=>document.getElementById(id), key=(s,t)=>s+'|'+t;
+function save(){localStorage.setItem(STORE,JSON.stringify(history.slice(-3000)));$('savedcount').textContent=history.length}
+function setConn(ok,msg){$('dot').classList.toggle('on',ok);$('conn').textContent=msg}
+function selectedTF(){return ['4h']}
+function intervalMs(tf){return ({'30m':1800000,'1h':3600000,'2h':7200000,'4h':14400000})[tf]}
+const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+async function getJSON(url){let last;for(const host of ['https://api.binance.com','https://api1.binance.com','https://api2.binance.com']){try{let r=await fetch(host+url);if(!r.ok)throw Error('HTTP '+r.status);return await r.json()}catch(e){last=e}}throw last}
+function parseCSV(t){let out=new Set();for(let x of t.toUpperCase().split(/[\\s,;\\r\\n\\t]+/)){x=x.replace(/[^A-Z0-9]/g,'');if(/^[A-Z0-9]{2,20}USDT$/.test(x))out.add(x)}return [...out]}
+function rsiSeries(closes,n=14){let out=Array(closes.length).fill(null);if(closes.length<=n)return out;let g=0,l=0;for(let i=1;i<=n;i++){let d=closes[i]-closes[i-1];g+=Math.max(d,0);l+=Math.max(-d,0)}g/=n;l/=n;out[n]=l===0?100:100-100/(1+g/l);for(let i=n+1;i<closes.length;i++){let d=closes[i]-closes[i-1];g=(g*(n-1)+Math.max(d,0))/n;l=(l*(n-1)+Math.max(-d,0))/n;out[i]=l===0?100:100-100/(1+g/l)}return out}
+function sma(arr,n){let out=Array(arr.length).fill(null);for(let i=n-1;i<arr.length;i++){let a=arr.slice(i-n+1,i+1);if(a.every(v=>v!==null&&Number.isFinite(v)))out[i]=a.reduce((x,y)=>x+y,0)/n}return out}
+function stoch(candles){let c=candles.map(x=>x.c),r=rsiSeries(c),raw=Array(c.length).fill(null);for(let i=27;i<c.length;i++){let a=r.slice(i-13,i+1).filter(v=>v!==null);if(a.length!==14)continue;let lo=Math.min(...a),hi=Math.max(...a);raw[i]=hi===lo?0:(r[i]-lo)/(hi-lo)*100}let k=sma(raw,3),d=sma(k,3);return {k,d}}
+function crosses(k,d){let a=[];for(let i=1;i<k.length;i++)if(k[i-1]!=null&&d[i-1]!=null&&k[i]!=null&&d[i]!=null&&k[i-1]<=d[i-1]&&k[i]>d[i])a.push(i);return a}
+function minLow(c,i,center=true){let from=center?Math.max(0,i-1):Math.max(0,i-2),to=center?Math.min(c.length-1,i+1):i,m=Infinity;for(let j=from;j<=to;j++)m=Math.min(m,c[j].l);return m}
+function detect(candles,tf){
+ if(candles.length<40)return null;let {k,d}=stoch(candles),xs=crosses(k,d),last=candles.length-1;
+ // لا نقبل إلا تقاطعاً على الشمعة الحالية غير المغلقة
+ if(!xs.includes(last)||candles[last].closeTime<=Date.now())return null;
+ let floor=Number($('range').value);
+ for(let a=0;a<xs.length-1;a++){let i1=xs[a];if(i1>=last)continue;
+  for(let b=a+1;b<xs.length;b++){let i2=xs[b];if(i2>=last)continue;
+   if(!(k[i2]>k[i1]))continue;
+   let low1=minLow(candles,i1,true),low2=minLow(candles,i2,true);
+   if(!(low2<low1))continue; // الشرط الصارم للتقاطعين الأولين
+   let finalLow=minLow(candles,last,false);
+   if(!(finalLow>low2))continue;
+   let between=xs.filter(i=>i>i2&&i<last);
+   if(k[last]>=floor&&k[last]<=80&&between.some(i=>k[i]>80))return {case:'case2',tf,k:k[last],crosses:4,low2,stamp:candles[last].openTime};
+   if(k[last]>=floor&&k[last]<=80)return {case:'case1',tf,k:k[last],crosses:3,low2,stamp:candles[last].openTime};
+  }
+ }
+ return null;
+}
+function recordSignal(sym,tf,sig){
+ let id=key(sym,tf),now=Date.now(),entry=history.find(x=>x.id===id);
+ if(!entry){entry={id,symbol:sym,tf,case:sig.case,firstSeen:now,lastSeen:now,live:true,appearances:1,k:sig.k};history.push(entry)}
+ else {if(!entry.live)entry.appearances=(entry.appearances||1)+1;entry.live=true;entry.lastSeen=now;entry.case=sig.case;entry.k=sig.k}
+}
+function scanOne(sym,tf){let c=data.get(key(sym,tf));if(!c)return;let sig=detect(c,tf);let h=history.find(x=>x.id===key(sym,tf));if(sig)recordSignal(sym,tf,sig);else if(h&&h.live)h.live=false}
+function render(){
+ let list=history.filter(x=>filter==='all'||(filter==='live'&&x.live)||(filter==='gone'&&!x.live)||(filter==='case1'&&x.case==='case1')||(filter==='case2'&&x.case==='case2'));
+ list=list.slice().reverse();
+ $('livecount').textContent=history.filter(x=>x.live).length;$('savedcount').textContent=history.length;
+ if(!list.length){$('results').innerHTML='<div class="empty">لا توجد نتائج مطابقة حالياً.</div>';return}
+ $('results').innerHTML=list.slice(0,500).map(x=>`<div class="item"><div><div class="coin">${x.symbol.replace('USDT','')}<span style="color:#7e91ad"> / USDT</span></div><div class="meta">${x.tf} · ${new Date(x.firstSeen).toLocaleString('ar-TN')} · مرات الظهور: ${x.appearances||1}</div></div><div class="right"><span class="tag ${x.case==='case2'?'c2':''}">${x.case==='case1'?'الحالة الأولى':'الحالة الثانية'}</span><span class="tag ${x.live?'':'off'}">${x.live?'حية':'اختفت'}</span></div></div>`).join('');
+}
+function runScan(){if(scanBusy)return;scanBusy=true;try{for(let s of symbols)for(let tf of selectedTF())scanOne(s,tf);save();render();$('lastscan').textContent='آخر مسح: '+new Date().toLocaleTimeString('ar-TN')}finally{scanBusy=false}}
+function updateCandle(sym,tf,k){let arr=data.get(key(sym,tf));if(!arr)return;let c={openTime:k.t,closeTime:k.T,o:+k.o,h:+k.h,l:+k.l,c:+k.c};let n=arr.length;if(arr[n-1].openTime===c.openTime)arr[n-1]=c;else{arr.push(c);if(arr.length>LIMIT)arr.shift()} }
+function connectStreams(){
+ sockets.forEach(s=>{try{s.close()}catch{}});sockets=[];let streams=[];
+ for(let sym of symbols)for(let tf of selectedTF())streams.push(sym.toLowerCase()+'@kline_'+tf);
+ for(let i=0;i<streams.length;i+=800){let part=streams.slice(i,i+800),ws=new WebSocket('wss://stream.binance.com:9443/stream?streams='+part.join('/'));sockets.push(ws);
+  ws.onopen=()=>setConn(true,'متصل · مباشر');ws.onmessage=e=>{try{let m=JSON.parse(e.data),d=m.data;if(d&&d.e==='kline'){updateCandle(d.s,d.k.i,d.k);}}catch{}};
+  ws.onclose=()=>{if(running)setConn(false,'إعادة الاتصال...')};ws.onerror=()=>setConn(false,'مشكلة اتصال');
+ }
+}
+async function init(){
+ if(running)return;running=true;$('start').disabled=true;$('stop').disabled=false;setConn(false,'تحميل الأزواج...');
+ try{
+  if(!symbols.length)throw Error('ارفع ملف CSV صالحاً أولاً');$('pairs').textContent=symbols.length;
+  let tfs=selectedTF();if(!tfs.length)throw Error('اختر فريماً واحداً على الأقل');
+  let jobs=[];for(let s of symbols)for(let tf of tfs)jobs.push([s,tf]);
+  $('loadmsg').textContent='تحميل تاريخ المؤشرات: '+jobs.length+' مجموعة بيانات. اترك الصفحة مفتوحة حتى يكتمل التحميل.';
+  for(let i=0;i<jobs.length;i+=8){
+   if(!running)break;
+   let batch=jobs.slice(i,i+8);
+   await Promise.all(batch.map(async([s,tf])=>{try{let raw=await getJSON('/api/v3/klines?symbol='+s+'&interval='+tf+'&limit='+LIMIT);data.set(key(s,tf),raw.map(x=>({openTime:x[0],o:+x[1],h:+x[2],l:+x[3],c:+x[4],closeTime:x[6]})))}catch(e){}loaded++}));
+   $('loaded').textContent=loaded;$('bar').style.width=(loaded/jobs.length*100)+'%';if(i%40===0)await sleep(250);
+  }
+  if(!running)return;
+  connectStreams();runScan();timer=setInterval(runScan,30000);
+  $('loadmsg').textContent='اكتمل التحميل. التحديث الحي يعمل، وتتم مراجعة الحالات كل 30 ثانية.';
+ }catch(e){$('loadmsg').textContent='تعذر بدء الماسح: '+e.message;stop()}
+}
+function stop(){running=false;clearInterval(timer);sockets.forEach(s=>{try{s.close()}catch{}});sockets=[];$('start').disabled=false;$('stop').disabled=true;setConn(false,'متوقف');$('loadmsg').textContent='تم إيقاف الاتصال. سجل النتائج محفوظ على الجهاز.'}
+
+$('csvFile').onchange=async e=>{let f=e.target.files&&e.target.files[0];if(!f)return;try{let arr=parseCSV(await f.text());if(!arr.length)throw Error('لم يتم العثور على رموز USDT');if(running)stop();symbols=arr;data.clear();loaded=0;$('pairs').textContent=arr.length;$('liststatus').textContent='تم تحميل '+arr.length+' عملة';$('csvInfo').textContent=arr.slice(0,8).join('، ')+(arr.length>8?' ...':'');$('loadmsg').textContent='سيتم فحص القائمة المرفوعة فقط.'}catch(err){$('loadmsg').textContent=err.message}};
+$('gap').value=localStorage.getItem('algo_oco_gap')||'0.20';$('gap').onchange=()=>{let v=Number($('gap').value);if(!Number.isFinite(v)||v<.01||v>5){v=.2;$('gap').value='0.20'}localStorage.setItem('algo_oco_gap',v.toFixed(2))};
+$('saveKeys').onclick=async()=>{let k=$('apiKey').value.trim(),s=$('secretKey').value;if(!k||!s){$('apiStatus').textContent='أدخل المفتاحين';return}if(!window.AlgoNative){$('apiStatus').textContent='يتطلب تطبيق Android';return}let ok=await window.AlgoNative.saveApiKeys(k,s);$('apiStatus').textContent=ok?'تم الحفظ المشفر':'فشل الحفظ';$('secretKey').value=''};
+$('testKeys').onclick=async()=>{if(!window.AlgoNative){$('apiStatus').textContent='يتطلب تطبيق Android';return}$('apiStatus').textContent='جارٍ الاختبار';$('apiStatus').textContent=await window.AlgoNative.testBinanceConnection()?'الاتصال ناجح':'فشل الاتصال'};
+$('start').onclick=init;$('stop').onclick=stop;
+$('range').onchange=()=>{if(running)runScan()};
+document.querySelectorAll('.filter').forEach(b=>b.onclick=()=>{document.querySelectorAll('.filter').forEach(x=>x.classList.remove('active'));b.classList.add('active');filter=b.dataset.filter;render()});
+$('showall').textContent='عرض الحية فقط';$('showall').onclick=()=>{showHistory=!showHistory;filter=showHistory?'all':'live';document.querySelectorAll('.filter').forEach(x=>x.classList.toggle('active',x.dataset.filter===filter));$('showall').textContent=showHistory?'عرض الحية فقط':'عرض السجل';render()};
+document.addEventListener('visibilitychange',()=>{if(!document.hidden&&running){if(sockets.some(s=>s.readyState!==1))connectStreams();runScan()}});
+window.addEventListener('pageshow',()=>{if(running){connectStreams();runScan()}});
+save();render();
+})();
+</script></body></html>
