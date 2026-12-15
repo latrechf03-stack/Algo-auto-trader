@@ -63,13 +63,32 @@ button:disabled{opacity:.4;cursor:not-allowed}
 </header>
 
 <section class="card">
-  <div class="head"><b>حالة البوت</b><span class="badge">واجهة المرحلة الأولى</span></div>
+  <div class="head"><b>حالة البوت</b><span class="badge">محرك مراقبة 4H</span></div>
   <div class="statusbox" id="engineStatus">واجهة التداول جاهزة. محرك الشراء والبيع لم يُربط بعد.</div>
   <div class="actions">
-    <button id="start" class="btn" disabled>▶ START</button>
+    <button id="start" class="btn">▶ START</button>
     <button id="stop" class="btn stop" disabled>■ STOP</button>
   </div>
-  <div class="note">سيتم تفعيل الزرين بعد بناء محرك التداول وربطه واختباره. لا توجد أوامر تداول في هذه النسخة.</div>
+  <div class="note">يعمل حالياً بوضع المراقبة الآمن: يمسح قائمة CSV قبل إغلاق شمعة 4H بـ60 ثانية، ثم يعيد التحقق من المؤهلين قبل الإغلاق بـ15 ثانية. لا تُرسل أوامر شراء أو بيع في هذه المرحلة.</div>
+</section>
+
+<section class="card">
+  <div class="head"><b>محرك الاستراتيجية — 4 ساعات فقط</b><span class="badge">RSI 14 · Stoch RSI 14 · K/D 3/3</span></div>
+  <div class="grid">
+    <div class="stat"><strong id="cycleCountdown">--</strong><span>الوقت حتى إغلاق 4H</span></div>
+    <div class="stat"><strong id="qualifiedCount">0</strong><span>مؤهلون في المسح الأول</span></div>
+    <div class="stat"><strong id="confirmedCount">0</strong><span>إشارات اجتازت الفحص النهائي</span></div>
+    <div class="stat"><strong id="scanPhase">متوقف</strong><span>مرحلة الدورة</span></div>
+  </div>
+  <div class="field"><label for="minK">الحد الأدنى لقيمة Stochastic K النهائية (0–100)</label><input id="minK" type="number" min="0" max="100" step="1" value="20" inputmode="numeric"></div>
+  <div class="grid" style="margin-top:8px">
+    <label class="statusbox"><input id="candleConfirm" type="checkbox" checked> تأكيد لون الشموع: السابقة حمراء والحالية خضراء</label>
+    <label class="statusbox"><input id="percentFilter" type="checkbox" checked> تفعيل فلتر النسبة</label>
+    <div class="field"><label for="percentMin">أدنى النسبة %</label><input id="percentMin" type="number" min="0" max="100" value="0"></div>
+    <div class="field"><label for="percentMax">أقصى النسبة %</label><input id="percentMax" type="number" min="0" max="100" value="90"></div>
+  </div>
+  <div class="statusbox" id="signalResults" style="margin-top:10px">لا توجد إشارات بعد. ارفع CSV ثم اضغط START.</div>
+  <div class="note">تم استكمال الحالات الست من نسخة ALGO Live Scanner: الحالة 1 دون تقاطع وسيط، ثم الحالات 2–6 بواحد إلى خمسة تقاطعات وسيطة. تُحسب القيعان السابقة بنافذة خمس شمعات (شمعتان قبل التقاطع، شمعة التقاطع، وشمعتان بعده). لا توجد أوامر شراء مفعّلة.</div>
 </section>
 
 <section class="card">
@@ -146,7 +165,7 @@ button:disabled{opacity:.4;cursor:not-allowed}
   <div class="note">تُحفظ المفاتيح مشفرة عبر تطبيق Android الأصلي. لا تشاركها، ولا تفعّل صلاحية السحب Withdraw.</div>
 </section>
 
-<div class="foot">ALGO AUTO TRADER · Binance Spot<br>هذه مرحلة واجهة المستخدم فقط؛ لا تنفذ شراءً أو بيعاً أو تحويلات.</div>
+<div class="foot">ALGO AUTO TRADER · Binance Spot<br>محرك مراقبة الإشارات فقط حالياً؛ لا ينفذ شراءً أو بيعاً أو تحويلات.</div>
 </div>
 
 <script>
@@ -251,6 +270,116 @@ try{
 showSymbols();
 updateCapitalAllocation('--');
 setConnection(false,'غير متصل');
+
+// ===== ALGO AUTO TRADER: 4H signal-monitor engine (safe / no orders) =====
+const ENGINE={tf:'4h', intervalMs:14400000, limit:240, concurrency:3, scanLeadMs:60000, verifyLeadMs:15000};
+let engineRunning=false, scheduler=null, serverOffset=0, clockSyncAt=0, tickBusy=false, cycleState={key:null,scanDone:false,verifyDone:false,eligible:[]}, lastConfirmed=[];
+const sleep=ms=>new Promise(resolve=>setTimeout(resolve,ms));
+function engineLog(message){const el=$('log');const stamp=new Date().toLocaleTimeString('ar-TN');el.textContent=`[${stamp}] ${message}\n`+el.textContent;}
+function setPhase(text){$('scanPhase').textContent=text;}
+function esc(v){return String(v).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
+async function publicJSON(path){let last;for(const host of ['https://api.binance.com','https://api1.binance.com','https://api2.binance.com']){try{const res=await fetch(host+path,{cache:'no-store'});if(!res.ok)throw new Error('HTTP '+res.status);return await res.json();}catch(e){last=e;}}throw last||new Error('Binance API unavailable');}
+async function syncServerClock(){const t=await publicJSON('/api/v3/time');serverOffset=Number(t.serverTime)-Date.now();clockSyncAt=Date.now();return Number(t.serverTime);}
+function serverNow(){return Date.now()+serverOffset;}
+function nextCycle(serverMs){const close=(Math.floor(serverMs/ENGINE.intervalMs)+1)*ENGINE.intervalMs;return {close,key:String(close)};}
+function rsiSeries(closes,n=14){const out=Array(closes.length).fill(null);if(closes.length<=n)return out;let gain=0,loss=0;for(let i=1;i<=n;i++){const d=closes[i]-closes[i-1];gain+=Math.max(d,0);loss+=Math.max(-d,0);}gain/=n;loss/=n;out[n]=loss===0?100:100-100/(1+gain/loss);for(let i=n+1;i<closes.length;i++){const d=closes[i]-closes[i-1];gain=(gain*(n-1)+Math.max(d,0))/n;loss=(loss*(n-1)+Math.max(-d,0))/n;out[i]=loss===0?100:100-100/(1+gain/loss);}return out;}
+function smaSeries(arr,n){const out=Array(arr.length).fill(null);for(let i=n-1;i<arr.length;i++){const a=arr.slice(i-n+1,i+1);if(a.every(v=>v!==null&&Number.isFinite(v)))out[i]=a.reduce((x,y)=>x+y,0)/n;}return out;}
+
+function calcStoch(candles){
+ const r=rsiSeries(candles.map(x=>x.c)),raw=Array(r.length).fill(null);
+ for(let i=27;i<r.length;i++){
+  const w=r.slice(i-13,i+1);if(w.some(v=>v===null||!Number.isFinite(v)))continue;
+  const lo=Math.min(...w),hi=Math.max(...w);raw[i]=hi===lo?0:(r[i]-lo)/(hi-lo)*100;
+ }
+ return {k:smaSeries(raw,3),d:smaSeries(smaSeries(raw,3),3)};
+}
+function positiveCrossAt(k,d,i){return i>0&&[k[i-1],d[i-1],k[i],d[i]].every(Number.isFinite)&&k[i-1]<=d[i-1]&&k[i]>d[i];}
+function negativeCrossAt(k,d,i){return i>0&&[k[i-1],d[i-1],k[i],d[i]].every(Number.isFinite)&&k[i-1]>=d[i-1]&&k[i]<d[i];}
+function low5(candles,i){
+ if(i<2||i+2>=candles.length)return Infinity;
+ let v=Infinity;for(let j=i-2;j<=i+2;j++)v=Math.min(v,candles[j].l);return v;
+}
+function detectLiveSignals(candles,serverMs){
+ const n=candles.length-1;if(n<40)return [];
+ const {k,d}=calcStoch(candles);if(!positiveCrossAt(k,d,n)||candles[n].closeTime<=serverMs)return [];
+ const floor=Math.max(0,Math.min(100,Number($('minK').value)||0));
+ const finalK=k[n];if(!Number.isFinite(finalK)||finalK<floor||finalK>100)return [];
+ if($('candleConfirm').checked&&!(candles[n-1].c<candles[n-1].o&&candles[n].c>candles[n].o))return [];
+ let pct=null;
+ if($('percentFilter').checked){
+  let bearish=-1;for(let i=n-1;i>=2;i--)if(negativeCrossAt(k,d,i)){bearish=i;break;}
+  if(bearish<1||bearish+1>=candles.length)return [];
+  const positiveLow=Math.min(candles[n-2].l,candles[n-1].l,candles[n].l);
+  const bearishHigh=Math.max(candles[bearish-1].h,candles[bearish].h,candles[bearish+1].h);
+  const range=bearishHigh-positiveLow;if(!(range>0))return [];
+  pct=(candles[n].c-positiveLow)/range*100;
+  const pmin=Math.max(0,Number($('percentMin').value)||0),pmax=Math.max(0,Math.min(100,Number($('percentMax').value)||90));
+  if(!(pct>=pmin&&pct<=pmax))return [];
+ }
+ const historical=[];
+ for(let i=Math.max(2,n-180);i<n;i++){
+  if(i+2<n&&positiveCrossAt(k,d,i))historical.push({i,K:k[i],low:low5(candles,i)});
+ }
+ const minSinceSecond=(i)=>{let v=Infinity;for(let j=i;j<=n;j++)v=Math.min(v,candles[j].l);return v;};
+ const hits=[];
+ for(let mids=0;mids<=5;mids++){
+  const base=historical.length-mids-2;if(base<0)continue;
+  const first=historical[base],second=historical[base+1],intermediate=historical.slice(base+2);
+  if(!(second.K>first.K&&second.low<first.low))continue;
+  if(!intermediate.every(x=>x.K>=0&&x.K<=100&&x.low>second.low))continue;
+  if(minSinceSecond(second.i)<second.low||candles[n].l<=second.low)continue;
+  hits.push({case:mids+1,k:finalK,firstK:first.K,secondK:second.K,firstLow:first.low,secondLow:second.low,signalLow:candles[n].l,pct,stamp:candles[n].openTime});
+ }
+ return hits;
+}
+async function fetchCandles(symbol){const raw=await publicJSON(`/api/v3/klines?symbol=${encodeURIComponent(symbol)}&interval=4h&limit=${ENGINE.limit}`);return raw.map(x=>({openTime:Number(x[0]),o:Number(x[1]),h:Number(x[2]),l:Number(x[3]),c:Number(x[4]),closeTime:Number(x[6])}));}
+async function mapLimit(items,limit,fn,deadline=Infinity){let index=0,done=0;const workers=Array.from({length:Math.min(limit,items.length)},async()=>{while(index<items.length&&engineRunning&&serverNow()<deadline){const i=index++;try{await fn(items[i],i);}catch(e){items[i].error=e.message||String(e);}done++;if(done%10===0){$('loadmsg').textContent=`معالجة ${done} من ${items.length} — 4H`;}}});await Promise.all(workers);return done;}
+function renderSignalList(items){
+ if(!items.length){$('signalResults').textContent='لا توجد إشارات اجتازت التحقق النهائي في هذه الدورة.';return;}
+ $('signalResults').innerHTML=items.map(x=>`<div style="display:flex;justify-content:space-between;gap:8px;padding:7px 0;border-bottom:1px solid #233148"><b dir="ltr">${esc(x.symbol)}</b><span>الحالة ${x.case} · K ${Number(x.k).toFixed(2)} · قاع2 ${Number(x.secondLow).toPrecision(7)}</span></div>`).join('');
+}
+async function firstPass(closeTime,cycleKey){
+ if(!engineRunning||cycleState.scanDone)return;
+ cycleState.scanDone=true;cycleState.key=cycleKey;cycleState.eligible=[];setPhase('المسح الشامل');$('loadmsg').textContent='المسح الأول: فحص قائمة CSV على فريم 4H فقط...';
+ const snapshot=[...symbols],results=[];const tasks=snapshot.map(symbol=>({symbol}));
+ await mapLimit(tasks,ENGINE.concurrency,async task=>{const candles=await fetchCandles(task.symbol);if(serverNow()>=closeTime-ENGINE.verifyLeadMs)return;const hits=detectLiveSignals(candles,serverNow());for(const sig of hits)results.push({symbol:task.symbol,...sig,cycleKey,closeTime});},closeTime-ENGINE.verifyLeadMs);
+ if(!engineRunning||cycleState.key!==cycleKey)return;
+ cycleState.eligible=results;$('qualifiedCount').textContent=String(results.length);engineLog(`اكتمل المسح الأول لقائمة CSV (${snapshot.length} عملة). المؤهلون: ${results.length}.`);
+ $('loadmsg').textContent=`اكتمل المسح الأول: ${snapshot.length} عملة؛ المؤهلون ${results.length}. بانتظار التحقق النهائي قبل الإغلاق بـ15 ثانية.`;
+}
+async function finalPass(cycleKey){
+ if(!engineRunning||cycleState.verifyDone||cycleState.key!==cycleKey)return;
+ cycleState.verifyDone=true;setPhase('التحقق النهائي');$('loadmsg').textContent='إعادة فحص العملات المؤهلة فقط ببيانات حديثة...';
+ const candidates=[...cycleState.eligible],confirmed=[];const tasks=[...new Set(candidates.map(x=>x.symbol))].map(symbol=>({symbol}));
+ await mapLimit(tasks,ENGINE.concurrency,async task=>{const candles=await fetchCandles(task.symbol);if(serverNow()>=Number(cycleKey))return;const hits=detectLiveSignals(candles,serverNow());for(const sig of hits)confirmed.push({symbol:task.symbol,...sig,cycleKey});},Number(cycleKey));
+ if(!engineRunning||cycleState.key!==cycleKey)return;
+ lastConfirmed=confirmed;$('confirmedCount').textContent=String(confirmed.length);renderSignalList(confirmed);
+ engineLog(`التحقق النهائي اكتمل: ${candidates.length} مرشحاً؛ بقيت ${confirmed.length} إشارة إيجابية. لم تُرسل أوامر.`);
+ $('loadmsg').textContent=`انتهت دورة 4H. إشارات مؤكدة للمراقبة فقط: ${confirmed.length}. الشراء الحقيقي غير مفعّل.`;setPhase('اكتملت الدورة');
+}
+async function schedulerTick(){
+ if(!engineRunning||tickBusy)return;tickBusy=true;
+ try{
+  if(Date.now()-clockSyncAt>300000)await syncServerClock();
+  const now=serverNow(),cycle=nextCycle(now),remaining=cycle.close-now;
+  const seconds=Math.max(0,Math.ceil(remaining/1000));$('cycleCountdown').textContent=`${Math.floor(seconds/3600)}:${String(Math.floor(seconds%3600/60)).padStart(2,'0')}:${String(seconds%60).padStart(2,'0')}`;
+  if(cycleState.key!==cycle.key)cycleState={key:cycle.key,scanDone:false,verifyDone:false,eligible:[]};
+  if(remaining<=ENGINE.scanLeadMs&&remaining>ENGINE.verifyLeadMs&&!cycleState.scanDone)await firstPass(cycle.close,cycle.key);
+  if(remaining<=ENGINE.verifyLeadMs&&remaining>0&&!cycleState.verifyDone){if(!cycleState.scanDone){cycleState.scanDone=true;cycleState.verifyDone=true;setPhase('تجاوز الدورة');engineLog('تم تجاوز الدورة: لم يتبق وقت كافٍ للمسح الأول قبل نافذة التحقق.');}else await finalPass(cycle.key);}
+  if(remaining<=0){cycleState={key:null,scanDone:false,verifyDone:false,eligible:[]};}
+ }catch(e){setPhase('خطأ اتصال');$('loadmsg').textContent='خطأ أثناء دورة المراقبة: '+(e.message||e);engineLog('خطأ: '+(e.message||e));}finally{tickBusy=false;}
+}
+async function startEngine(){
+ if(engineRunning)return;
+ if(Number($('minK').value)<0||Number($('minK').value)>100||Number($('percentMin').value)>Number($('percentMax').value)){ $('engineStatus').textContent='تحقق من حدود K والنسبة قبل التشغيل.';return;}
+ if(!symbols.length){$('engineStatus').textContent='ارفع ملف CSV أولاً؛ لن يتم فحص أي عملة خارج القائمة.';return;}
+ engineRunning=true;$('start').disabled=true;$('stop').disabled=false;setConnection(true,'مراقبة 4H');$('engineStatus').textContent='محرك مراقبة 4H يعمل. لا توجد أوامر تداول مفعّلة.';setPhase('مزامنة الوقت');
+ try{await syncServerClock();engineLog('بدأ محرك مراقبة 4H. تمت مزامنة الساعة مع Binance.');await schedulerTick();scheduler=setInterval(schedulerTick,1000);}catch(e){engineRunning=false;$('start').disabled=false;$('stop').disabled=true;setConnection(false,'خطأ اتصال');$('engineStatus').textContent='تعذر الاتصال ببيانات Binance العامة: '+e.message;setPhase('متوقف');}
+}
+function stopEngine(){engineRunning=false;clearInterval(scheduler);scheduler=null;$('start').disabled=false;$('stop').disabled=true;setConnection(false,'متوقف');$('engineStatus').textContent='تم إيقاف محرك المراقبة. لم يتم إرسال أي أوامر تداول.';setPhase('متوقف');engineLog('تم إيقاف المراقبة.');}
+$('start').addEventListener('click',startEngine);$('stop').addEventListener('click',stopEngine);
+$('minK').addEventListener('change',()=>{const n=Math.max(0,Math.min(100,Number($('minK').value)||0));$('minK').value=String(n);});
+
 </script>
 </body>
 </html>
