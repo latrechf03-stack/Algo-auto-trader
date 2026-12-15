@@ -1,4 +1,3 @@
-
 package com.algo.autotrader
 
 import android.app.Activity
@@ -60,7 +59,7 @@ class MainActivity : Activity() {
         web.webViewClient = object : WebViewClient() {
             override fun onPageFinished(view: WebView?, url: String?) {
                 super.onPageFinished(view, url)
-                installBalanceCard()
+                // لا نحقن بطاقة أرصدة إضافية؛ الواجهة HTML تحتوي البطاقة الأصلية.
             }
         }
 
@@ -95,86 +94,6 @@ class MainActivity : Activity() {
         web.addJavascriptInterface(Bridge(), "AlgoNative")
         setContentView(web)
         web.loadUrl("file:///android_asset/index.html")
-    }
-
-    private fun installBalanceCard() {
-        if (!::web.isInitialized) return
-
-        web.evaluateJavascript(
-            """
-            (function(){
-                if(document.getElementById('nativeBalanceCard')) return;
-
-                var api = document.getElementById('apiStatus');
-                if(!api) return;
-
-                var parent = api.closest('.card');
-                if(!parent) return;
-
-                var card = document.createElement('section');
-                card.id = 'nativeBalanceCard';
-                card.className = 'card';
-
-                card.innerHTML = `
-                    <div class="sectionhead">
-                        <b>إجمالي أرصدة Binance</b>
-                        <span class="muted" id="balanceStatus">
-                            لم يتم التحديث
-                        </span>
-                    </div>
-
-                    <div class="stat">
-                        <strong id="usdtBalance" dir="ltr"
-                            style="font-size:27px">--</strong>
-                        <span>الإجمالي التقديري بعملة USDT</span>
-                    </div>
-
-                    <div style="
-                        display:grid;
-                        grid-template-columns:1fr 1fr;
-                        gap:10px;
-                        margin-top:14px;
-                    ">
-                        <div class="stat">
-                            <strong id="spotBalance" dir="ltr">--</strong>
-                            <span>Spot</span>
-                        </div>
-
-                        <div class="stat">
-                            <strong id="fundingBalance" dir="ltr">--</strong>
-                            <span>Funding</span>
-                        </div>
-
-                        <div class="stat">
-                            <strong id="earnBalance" dir="ltr">--</strong>
-                            <span>Earn</span>
-                        </div>
-
-                        <div class="stat">
-                            <strong id="totalBalance" dir="ltr">--</strong>
-                            <span>مجموع المحافظ</span>
-                        </div>
-                    </div>
-
-                    <div class="actions" style="margin-top:14px">
-                        <button id="refreshBalance" class="btn">
-                            تحديث جميع الأرصدة
-                        </button>
-                    </div>
-                `;
-
-                parent.insertAdjacentElement('afterend', card);
-
-                document.getElementById('refreshBalance')
-                    .addEventListener('click', function(){
-                        if(window.AlgoNative){
-                            window.AlgoNative.refreshUsdtBalance();
-                        }
-                    });
-            })();
-            """.trimIndent(),
-            null
-        )
     }
 
     override fun onActivityResult(
@@ -450,7 +369,6 @@ class MainActivity : Activity() {
     ): WalletValues {
         val result = WalletValues()
 
-        // قراءة قيمة المحافظ بعملة USDT من واجهة Binance.
         val response = signedRequest(
             "GET",
             "/sapi/v1/asset/wallet/balance",
@@ -472,13 +390,8 @@ class MainActivity : Activity() {
                 .toDoubleOrNull()
 
             if (balance != null) {
-                if (name == "spot") {
-                    result.spot = balance
-                }
-
-                if (name == "funding") {
-                    result.funding = balance
-                }
+                if (name == "spot") result.spot = balance
+                if (name == "funding") result.funding = balance
             }
         }
 
@@ -510,7 +423,6 @@ class MainActivity : Activity() {
         key: String,
         secret: String
     ): Double {
-        // بديل احتياطي إذا لم تُرجع واجهة المحافظ Funding.
         val response = signedRequest(
             "POST",
             "/sapi/v1/asset/get-funding-asset",
@@ -520,12 +432,10 @@ class MainActivity : Activity() {
         )
 
         val assets = JSONArray(response)
-
         var totalBtc = 0.0
 
         for (i in 0 until assets.length()) {
             val item = assets.getJSONObject(i)
-
             totalBtc += item.optString(
                 "btcValuation",
                 "0"
@@ -537,7 +447,6 @@ class MainActivity : Activity() {
         )
 
         val btcPrice = ticker.getString("price").toDouble()
-
         return totalBtc * btcPrice
     }
 
@@ -639,15 +548,12 @@ class MainActivity : Activity() {
                     val wallets = readSpotAndFunding(key, secret)
 
                     val spot = wallets.spot
-                        ?: throw Exception(
-                            "لم تُرجع Binance رصيد Spot"
-                        )
+                        ?: throw Exception("لم تُرجع Binance رصيد Spot")
 
                     val funding = wallets.funding
                         ?: readFundingFallback(key, secret)
 
                     val earn = readEarnBalance(key, secret)
-
                     val total = spot + funding + earn
 
                     updateBalanceDisplay(
