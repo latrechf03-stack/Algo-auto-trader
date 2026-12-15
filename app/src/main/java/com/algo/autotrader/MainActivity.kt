@@ -347,6 +347,9 @@ class MainActivity : Activity() {
 
                     put('usdtBalance', $jsTotal);
                     put('totalBalance', $jsTotal);
+                    if (window.updateCapitalAllocation) {
+                        window.updateCapitalAllocation($jsTotal);
+                    }
                     put('spotBalance', $jsSpot);
                     put('fundingBalance', $jsFunding);
                     put('earnBalance', $jsEarn);
