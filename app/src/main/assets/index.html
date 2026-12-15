@@ -1,129 +1,865 @@
-<!doctype html>
+
+<!DOCTYPE html>
 <html lang="ar" dir="rtl">
 <head>
-<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
-<meta name="theme-color" content="#090e19"><title>ALGO Scan — Binance Spot</title>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<meta name="theme-color" content="#090e19">
+<title>ALGO SCAN</title>
 <style>
-:root{--bg:#090e19;--panel:#111a2a;--panel2:#0d1523;--line:#233148;--muted:#8fa0b8;--text:#edf3ff;--green:#20c997;--red:#ff5d75;--blue:#62a7ff;--gold:#f5c451}
-*{box-sizing:border-box}body{margin:0;background:radial-gradient(ellipse at 80% -10%,#182b48 0,transparent 38%),var(--bg);color:var(--text);font-family:system-ui,-apple-system,"Segoe UI",sans-serif}
-.wrap{max-width:980px;margin:auto;padding:16px 13px 40px}.top{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:14px}.brand{display:flex;align-items:center;gap:10px}.logo{width:40px;height:40px;border-radius:13px;background:linear-gradient(135deg,#1fbc9a,#2784df);display:grid;place-items:center;font-weight:900;color:#06131c}.brand h1{font-size:19px;margin:0}.brand small{display:block;color:var(--muted);font-size:11px;margin-top:2px}.pill{border:1px solid var(--line);border-radius:30px;padding:7px 10px;color:var(--muted);font-size:11px;white-space:nowrap}.statusdot{display:inline-block;width:7px;height:7px;border-radius:50%;background:var(--red);margin-left:5px}.statusdot.on{background:var(--green);box-shadow:0 0 9px #20c99788}
-.card{background:linear-gradient(160deg,#131e30,#0e1726);border:1px solid var(--line);border-radius:17px;padding:14px;margin-bottom:12px;box-shadow:0 10px 30px #0002}.sectionhead{display:flex;align-items:center;justify-content:space-between;margin-bottom:12px}.sectionhead b{font-size:14px}.muted{color:var(--muted);font-size:11px}.controls{display:grid;grid-template-columns:1fr 1fr;gap:10px}.field label{display:block;color:var(--muted);font-size:11px;margin:0 0 6px}.select,button{font:inherit;color:var(--text);background:#0a1220;border:1px solid #2a3b55;border-radius:10px;padding:10px;width:100%;outline:none}.select{font-size:13px}.checks{display:flex;gap:7px;flex-wrap:wrap}.tf{display:flex;align-items:center;gap:6px;background:#0a1220;border:1px solid #26364e;border-radius:9px;padding:8px 10px;font-size:12px}.tf input{accent-color:var(--green)}.actions{display:flex;gap:8px;margin-top:12px}.btn{border:0;background:linear-gradient(135deg,#18b88d,#1687c8);font-weight:750;color:#04151a;cursor:pointer}.btn.secondary{background:#18263a;border:1px solid #2b405d;color:var(--text)}.btn:disabled{opacity:.5}.stats{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}.stat{background:#0a1321;border:1px solid #1e2c40;border-radius:12px;padding:10px}.stat strong{font-size:18px;display:block}.stat span{font-size:10px;color:var(--muted)}.progress{height:5px;background:#1b2940;border-radius:9px;overflow:hidden;margin-top:10px}.bar{height:100%;width:0;background:linear-gradient(90deg,#19c995,#55a9ff);transition:width .2s}.filters{display:flex;gap:7px;overflow:auto;padding-bottom:3px}.filter{white-space:nowrap;width:auto;padding:7px 11px;font-size:11px}.filter.active{background:#123a3a;border-color:#1b9e7d;color:#75f0c9}.results{display:flex;flex-direction:column;gap:8px}.item{display:flex;align-items:center;justify-content:space-between;gap:8px;background:#0b1422;border:1px solid #22324a;border-radius:13px;padding:11px 12px}.coin{font-weight:800;font-size:14px;direction:ltr;text-align:right}.meta{font-size:10px;color:var(--muted);margin-top:4px}.tag{font-size:10px;border-radius:7px;padding:5px 8px;background:#123c34;color:#6af0c0;white-space:nowrap}.tag.c2{background:#45351a;color:#ffd477}.tag.off{background:#34202a;color:#ff93a5}.right{display:flex;align-items:center;gap:7px}.empty{text-align:center;padding:27px 10px;color:var(--muted);font-size:12px}.logbtn{width:auto;padding:7px 10px;font-size:11px}.note{font-size:10px;color:#8fa0b8;line-height:1.8;margin-top:10px}.foot{font-size:10px;color:#70819a;text-align:center;margin-top:15px;line-height:1.8}.danger{color:#ff9cac}.hidden{display:none!important}
-@media(min-width:650px){.controls{grid-template-columns:repeat(4,1fr)}.wrap{padding-top:24px}.card{padding:17px}.stats{grid-template-columns:repeat(4,1fr)}}
-</style></head>
-<body><div class="wrap">
-<header class="top"><div class="brand"><div class="logo">AS</div><div><h1>ALGO SCAN</h1><small>BINANCE SPOT · USDT</small></div></div><div class="pill"><i id="dot" class="statusdot"></i><span id="conn">غير متصل</span></div></header>
+:root{
+--bg:#090e19;--panel:#111a2a;--panel2:#0d1523;--line:#233148;
+--muted:#8fa0b8;--text:#edf3ff;--green:#20c997;--red:#ff5d75;
+--blue:#62a7ff;--gold:#f5c451
+}
+*{box-sizing:border-box}
+body{
+margin:0;background:radial-gradient(ellipse at 80% -10%,#182b48 0,transparent 38%),var(--bg);
+color:var(--text);font-family:system-ui,-apple-system,"Segoe UI",sans-serif
+}
+.wrap{max-width:980px;margin:auto;padding:16px 13px 40px}
+.top{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:14px}
+.brand{display:flex;align-items:center;gap:10px}
+.logo{width:40px;height:40px;border-radius:13px;background:linear-gradient(135deg,#1fbc9a,#2784df);display:grid;place-items:center;font-weight:900;color:#06131c}
+.brand h1{font-size:19px;margin:0}
+.brand small{display:block;color:var(--muted);font-size:11px;margin-top:2px}
+.pill{border:1px solid var(--line);border-radius:30px;padding:7px 10px;color:var(--muted);font-size:11px;white-space:nowrap}
+.statusdot{display:inline-block;width:7px;height:7px;border-radius:50%;background:var(--red);margin-left:5px}
+.statusdot.on{background:var(--green);box-shadow:0 0 9px #20c99788}
+.card{background:linear-gradient(160deg,#131e30,#0e1726);border:1px solid var(--line);border-radius:17px;padding:14px;margin-bottom:12px;box-shadow:0 10px 30px #0002}
+.sectionhead{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:12px}
+.sectionhead b{font-size:14px}
+.muted{color:var(--muted);font-size:11px}
+.field label{display:block;color:var(--muted);font-size:11px;margin:0 0 6px}
+input,button{font:inherit;color:var(--text);background:#0a1220;border:1px solid #2a3b55;border-radius:10px;padding:10px;width:100%;outline:none}
+input{font-size:13px}
+input[type=file]{font-size:12px}
+button{cursor:pointer}
+button:disabled{opacity:.45;cursor:not-allowed}
+.actions{display:flex;gap:8px;margin-top:12px}
+.btn{border:0;background:linear-gradient(135deg,#18b88d,#1687c8);font-weight:750;color:#04151a}
+.btn.secondary{background:#18263a;border:1px solid #2b405d;color:var(--text)}
+.stats{display:grid;grid-template-columns:repeat(2,1fr);gap:8px}
+.stat{background:#0a1321;border:1px solid #1e2c40;border-radius:12px;padding:10px}
+.stat strong{font-size:18px;display:block}
+.stat span{font-size:10px;color:var(--muted)}
+.progress{height:5px;background:#1b2940;border-radius:9px;overflow:hidden;margin-top:10px}
+.bar{height:100%;width:0;background:linear-gradient(90deg,#19c995,#55a9ff);transition:width .2s}
+.filters{display:flex;gap:7px;overflow:auto;padding-bottom:6px}
+.filter{white-space:nowrap;width:auto;padding:7px 11px;font-size:11px}
+.filter.active{background:#123a3a;border-color:#1b9e7d;color:#75f0c9}
+.results{display:flex;flex-direction:column;gap:8px}
+.item{display:flex;align-items:center;justify-content:space-between;gap:8px;background:#0b1422;border:1px solid #22324a;border-radius:13px;padding:11px 12px}
+.coin{font-weight:800;font-size:14px;direction:ltr;text-align:right}
+.meta{font-size:10px;color:var(--muted);margin-top:4px;line-height:1.7}
+.tag{font-size:10px;border-radius:7px;padding:5px 8px;background:#123c34;color:#6af0c0;white-space:nowrap}
+.tag.c4{background:#45351a;color:#ffd477}
+.tag.c5{background:#243451;color:#9bc5ff}
+.tag.off{background:#34202a;color:#ff93a5}
+.right{display:flex;align-items:center;gap:7px;flex-wrap:wrap}
+.empty{text-align:center;padding:27px 10px;color:var(--muted);font-size:12px}
+.logbtn{width:auto;padding:7px 10px;font-size:11px}
+.note{font-size:10px;color:#8fa0b8;line-height:1.8;margin-top:10px}
+.foot{font-size:10px;color:#70819a;text-align:center;margin-top:15px;line-height:1.8}
+.smallbtn{width:auto;padding:6px 9px;font-size:10px}
+.bad{color:#ff91a3}
+.good{color:#6af0c0}
+.hidden{display:none!important}
+@media(min-width:650px){
+.stats{grid-template-columns:repeat(4,1fr)}
+.wrap{padding-top:24px}
+.card{padding:17px}
+}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<header class="top">
+ <div class="brand">
+  <div class="logo">AS</div>
+  <div><h1>ALGO SCAN</h1><small>BINANCE SPOT · USDT</small></div>
+ </div>
+ <div class="pill"><i id="dot" class="statusdot"></i><span id="conn">غير متصل</span></div>
+</header>
+
 <section class="card">
-<div class="sectionhead"><b>التشغيل</b><span class="muted" id="liststatus">لم تُرفع قائمة العملات</span></div>
-<div class="field"><label for="csvFile">رفع قائمة العملات CSV — القائمة المرفوعة فقط</label><input id="csvFile" type="file" accept=".csv,text/csv" class="select"><div class="note" id="csvInfo">مثال: BTCUSDT, ETHUSDT</div></div>
-<div class="actions"><button id="start" class="btn">▶ START</button><button id="stop" class="btn secondary" disabled>■ STOP</button></div>
-<div class="note" id="loadmsg">ارفع ملف CSV أولاً. الفريم 4 ساعات.</div><div class="progress"><div id="bar" class="bar"></div></div>
+ <div class="sectionhead">
+  <b>قائمة العملات</b>
+  <span class="muted" id="liststatus">لم تُرفع قائمة</span>
+ </div>
+ <div class="field">
+  <label for="csvFile">رفع ملف CSV — سيتم فحص العملات الموجودة فيه فقط</label>
+  <input id="csvFile" type="file" accept=".csv,text/csv">
+ </div>
+ <div class="note" id="csvInfo">يمكن أن يحتوي الملف على BTCUSDT أو BTC/USDT أو BTC,USDT.</div>
+ <div class="actions">
+  <button id="start" class="btn">▶ START</button>
+  <button id="stop" class="btn secondary" disabled>■ STOP</button>
+ </div>
+ <div class="note" id="loadmsg">ارفع ملف العملات أولاً لبدء الماسح.</div>
+ <div class="progress"><div id="bar" class="bar"></div></div>
 </section>
-<section class="card"><div class="sectionhead"><b>إعدادات اتصال Binance</b><span class="muted" id="apiStatus">غير متصل</span></div>
-<div class="field"><label for="apiKey">API Key</label><input id="apiKey" class="select" type="text" autocomplete="off" placeholder="Binance API Key"></div>
-<div class="field" style="margin-top:9px"><label for="secretKey">Secret Key</label><input id="secretKey" class="select" type="password" autocomplete="new-password" placeholder="Binance Secret Key"></div>
-<div class="actions"><button id="saveKeys" class="btn secondary">حفظ المفاتيح المشفر</button><button id="testKeys" class="btn">اختبار الاتصال</button></div>
-<div class="note">عطّل صلاحية السحب Withdraw. هذه النسخة لا تنفذ صفقات حقيقية.</div></section>
-<section class="card"><div class="sectionhead"><b>إعدادات OCO</b><span class="muted">للأوامر الجديدة</span></div><div class="field"><label for="gap">هامش Stop Limit (%)</label><input id="gap" class="select" type="number" min="0.01" max="5" step="0.01" value="0.20"></div><div class="note">الافتراضي 0.20% ويحفظ محلياً.</div></section>
-<section class="card"><div class="sectionhead"><b>مؤشرات التشغيل</b><span class="muted" id="lastscan">لم يبدأ المسح بعد</span></div>
- <div class="stats"><div class="stat"><strong id="pairs">—</strong><span>أزواج في القائمة</span></div><div class="stat"><strong id="loaded">0</strong><span>تم تحميلها</span></div><div class="stat"><strong id="livecount">0</strong><span>إشارات حية الآن</span></div><div class="stat"><strong id="savedcount">0</strong><span>إشارات محفوظة</span></div></div>
+
+<section class="card">
+ <div class="sectionhead"><b>إعدادات Binance API</b><span class="muted" id="apiStatus">غير متصل</span></div>
+ <div class="field">
+  <label for="apiKey">API Key</label>
+  <input id="apiKey" type="text" autocomplete="off" placeholder="Binance API Key">
+ </div>
+ <div class="field" style="margin-top:9px">
+  <label for="secretKey">Secret Key</label>
+  <input id="secretKey" type="password" autocomplete="new-password" placeholder="Secret Key">
+ </div>
+ <div class="actions">
+  <button id="saveKeys" class="btn secondary">حفظ المفاتيح</button>
+  <button id="testKeys" class="btn">اختبار الاتصال</button>
+ </div>
+ <div class="note">لا تشارك مفاتيح API مع أي شخص. عطّل صلاحية السحب Withdraw من إعدادات Binance.</div>
 </section>
-<section class="card"><div class="sectionhead"><b>الإشارات والنتائج</b><button class="logbtn secondary" id="showall">عرض السجل</button></div>
- <div class="filters"><button class="filter active" data-filter="all">الكل</button><button class="filter" data-filter="live">حية الآن</button><button class="filter" data-filter="gone">اختفت</button><button class="filter" data-filter="case1">الحالة الأولى</button><button class="filter" data-filter="case2">الحالة الثانية</button></div>
- <div id="results" class="results"><div class="empty">شغّل الماسح لبدء البحث عن التقاطعات الحية.</div></div>
- <div class="note">السجل محفوظ محلياً على هذا الجهاز. لا تُحذف الإشارة عند اختفائها؛ تتحول حالتها إلى «اختفت» مع الاحتفاظ بوقت ظهورها.</div>
+
+<section class="card">
+ <div class="sectionhead"><b>إعدادات الماسح</b><span class="muted">4H فقط</span></div>
+ <div class="field">
+  <label for="range">أقل قيمة مسموحة لـ Stochastic K عند التقاطع الأخير</label>
+  <input id="range" type="number" min="0" max="80" step="1" value="0">
+ </div>
+ <div class="note">يشترط أن تكون قيمة K عند التقاطع الحي بين القيمة المحددة و80.</div>
 </section>
-<div class="foot">هذا ماسح إشارات فنية وليس توصية بالشراء أو البيع. التقاطع الحي قد يختفي قبل إغلاق الشمعة.</div>
+
+<section class="card">
+ <div class="sectionhead"><b>إعدادات OCO</b><span class="muted">إعداد محفوظ</span></div>
+ <div class="field">
+  <label for="gap">هامش Stop Limit (%)</label>
+  <input id="gap" type="number" min="0.01" max="5" step="0.01" value="0.20">
+ </div>
+ <div class="note">القيمة الافتراضية 0.20% ويمكن تعديلها. هذه الواجهة لا ترسل أوامر OCO حالياً.</div>
+</section>
+
+<section class="card">
+ <div class="sectionhead"><b>مؤشرات التشغيل</b><span class="muted" id="lastscan">لم يبدأ المسح</span></div>
+ <div class="stats">
+  <div class="stat"><strong id="pairs">0</strong><span>عملات القائمة</span></div>
+  <div class="stat"><strong id="loaded">0</strong><span>تم فحصها</span></div>
+  <div class="stat"><strong id="livecount">0</strong><span>إشارات حية</span></div>
+  <div class="stat"><strong id="savedcount">0</strong><span>إشارات محفوظة</span></div>
+ </div>
+</section>
+
+<section class="card">
+ <div class="sectionhead">
+  <b>الإشارات والنتائج</b>
+  <button class="logbtn btn secondary" id="clearHistory">مسح السجل</button>
+ </div>
+ <div class="filters">
+  <button class="filter active" data-filter="all">الكل</button>
+  <button class="filter" data-filter="live">حية الآن</button>
+  <button class="filter" data-filter="gone">اختفت</button>
+  <button class="filter" data-filter="case3">الحالة 3</button>
+  <button class="filter" data-filter="case4">الحالة 4</button>
+  <button class="filter" data-filter="case5">الحالة 5</button>
+ </div>
+ <div id="results" class="results"><div class="empty">لا توجد إشارات بعد.</div></div>
+ <div class="note">يتم حفظ سجل الإشارات على الجهاز. الإشارة التي تختفي تبقى في السجل بحالة «اختفت».</div>
+</section>
+
+<section class="card">
+ <div class="sectionhead"><b>العملات المستبعدة</b><span class="muted" id="rejectedCount">0</span></div>
+ <div id="rejectedList" class="note">لا توجد عملات مستبعدة.</div>
+</section>
+
+<div class="foot">
+ ALGO SCAN · Binance Spot USDT · 4H<br>
+ التقاطع الحي قد يظهر ثم يختفي قبل إغلاق الشمعة. النتائج إشارات فنية وليست توصية استثمارية.
 </div>
+</div>
+
 <script>
-(()=>{
-const TFS=['4h'], LIMIT=180, STORE='algo_scan_history_v1', SETTINGS='algo_scan_settings_v1';
-let symbols=[], data=new Map(), sockets=[], running=false, timer=null, loading=false, loaded=0, filter='all', showHistory=false, scanBusy=false;
-let history=JSON.parse(localStorage.getItem(STORE)||'[]');
-const $=id=>document.getElementById(id), key=(s,t)=>s+'|'+t;
-function save(){localStorage.setItem(STORE,JSON.stringify(history.slice(-3000)));$('savedcount').textContent=history.length}
-function setConn(ok,msg){$('dot').classList.toggle('on',ok);$('conn').textContent=msg}
-function selectedTF(){return ['4h']}
-function intervalMs(tf){return ({'30m':1800000,'1h':3600000,'2h':7200000,'4h':14400000})[tf]}
-const sleep=ms=>new Promise(r=>setTimeout(r,ms));
-async function getJSON(url){let last;for(const host of ['https://api.binance.com','https://api1.binance.com','https://api2.binance.com']){try{let r=await fetch(host+url);if(!r.ok)throw Error('HTTP '+r.status);return await r.json()}catch(e){last=e}}throw last}
-function parseCSV(t){let out=new Set();for(let x of t.toUpperCase().split(/[\\s,;\\r\\n\\t]+/)){x=x.replace(/[^A-Z0-9]/g,'');if(/^[A-Z0-9]{2,20}USDT$/.test(x))out.add(x)}return [...out]}
-function rsiSeries(closes,n=14){let out=Array(closes.length).fill(null);if(closes.length<=n)return out;let g=0,l=0;for(let i=1;i<=n;i++){let d=closes[i]-closes[i-1];g+=Math.max(d,0);l+=Math.max(-d,0)}g/=n;l/=n;out[n]=l===0?100:100-100/(1+g/l);for(let i=n+1;i<closes.length;i++){let d=closes[i]-closes[i-1];g=(g*(n-1)+Math.max(d,0))/n;l=(l*(n-1)+Math.max(-d,0))/n;out[i]=l===0?100:100-100/(1+g/l)}return out}
-function sma(arr,n){let out=Array(arr.length).fill(null);for(let i=n-1;i<arr.length;i++){let a=arr.slice(i-n+1,i+1);if(a.every(v=>v!==null&&Number.isFinite(v)))out[i]=a.reduce((x,y)=>x+y,0)/n}return out}
-function stoch(candles){let c=candles.map(x=>x.c),r=rsiSeries(c),raw=Array(c.length).fill(null);for(let i=27;i<c.length;i++){let a=r.slice(i-13,i+1).filter(v=>v!==null);if(a.length!==14)continue;let lo=Math.min(...a),hi=Math.max(...a);raw[i]=hi===lo?0:(r[i]-lo)/(hi-lo)*100}let k=sma(raw,3),d=sma(k,3);return {k,d}}
-function crosses(k,d){let a=[];for(let i=1;i<k.length;i++)if(k[i-1]!=null&&d[i-1]!=null&&k[i]!=null&&d[i]!=null&&k[i-1]<=d[i-1]&&k[i]>d[i])a.push(i);return a}
-function minLow(c,i,center=true){let from=center?Math.max(0,i-1):Math.max(0,i-2),to=center?Math.min(c.length-1,i+1):i,m=Infinity;for(let j=from;j<=to;j++)m=Math.min(m,c[j].l);return m}
-function detect(candles,tf){
- if(candles.length<40)return null;let {k,d}=stoch(candles),xs=crosses(k,d),last=candles.length-1;
- // لا نقبل إلا تقاطعاً على الشمعة الحالية غير المغلقة
- if(!xs.includes(last)||candles[last].closeTime<=Date.now())return null;
- let floor=Number($('range').value);
- for(let a=0;a<xs.length-1;a++){let i1=xs[a];if(i1>=last)continue;
-  for(let b=a+1;b<xs.length;b++){let i2=xs[b];if(i2>=last)continue;
-   if(!(k[i2]>k[i1]))continue;
-   let low1=minLow(candles,i1,true),low2=minLow(candles,i2,true);
-   if(!(low2<low1))continue; // الشرط الصارم للتقاطعين الأولين
-   let finalLow=minLow(candles,last,false);
-   if(!(finalLow>low2))continue;
-   let between=xs.filter(i=>i>i2&&i<last);
-   if(k[last]>=floor&&k[last]<=80&&between.some(i=>k[i]>80))return {case:'case2',tf,k:k[last],crosses:4,low2,stamp:candles[last].openTime};
-   if(k[last]>=floor&&k[last]<=80)return {case:'case1',tf,k:k[last],crosses:3,low2,stamp:candles[last].openTime};
+'use strict';
+
+const $ = id => document.getElementById(id);
+
+const STORAGE = {
+ symbols:'algo_scan_symbols_v1',
+ history:'algo_scan_history_v1',
+ gap:'algo_scan_oco_gap_v1',
+ range:'algo_scan_k_min_v1'
+};
+
+const API = 'https://api.binance.com';
+const INTERVAL = '4h';
+const LIMIT = 180;
+const SCAN_DELAY = 15000;
+const MAX_HISTORY = 3000;
+
+let symbols = [];
+let rejected = [];
+let history = [];
+let running = false;
+let scanTimer = null;
+let scanBusy = false;
+let loadedCount = 0;
+let filterMode = 'all';
+let liveSignals = new Map();
+let exchangeSymbols = null;
+let lastScanTime = 0;
+
+function setStatus(on, text){
+ $('dot').className = on ? 'statusdot on' : 'statusdot';
+ $('conn').textContent = text;
+}
+
+function setMessage(text){
+ $('loadmsg').textContent = text;
+}
+
+function saveJSON(key, value){
+ try{localStorage.setItem(key, JSON.stringify(value));}
+ catch(e){console.error('Storage error',e);}
+}
+
+function readJSON(key, fallback){
+ try{
+  const value = localStorage.getItem(key);
+  return value ? JSON.parse(value) : fallback;
+ }catch(e){return fallback;}
+}
+
+function loadSavedData(){
+ symbols = readJSON(STORAGE.symbols, []);
+ history = readJSON(STORAGE.history, []);
+ if(!Array.isArray(symbols)) symbols = [];
+ if(!Array.isArray(history)) history = [];
+ $('gap').value = localStorage.getItem(STORAGE.gap) || '0.20';
+ $('range').value = localStorage.getItem(STORAGE.range) || '0';
+ updateCounts();
+ if(symbols.length){
+  $('liststatus').textContent = symbols.length + ' عملة محفوظة';
+  $('csvInfo').textContent = 'تم استرجاع آخر قائمة محفوظة تلقائياً.';
+  $('pairs').textContent = symbols.length;
+ }
+ render();
+}
+
+function updateCounts(){
+ $('pairs').textContent = symbols.length;
+ $('loaded').textContent = loadedCount;
+ $('livecount').textContent = liveSignals.size;
+ $('savedcount').textContent = history.length;
+}
+
+function normalizeToken(token){
+ return String(token || '').trim().toUpperCase().replace(/["']/g,'');
+}
+
+function parseCSV(text){
+ const lines = text.replace(/^\uFEFF/,'').split(/\r?\n/);
+ const output = new Set();
+
+ for(const line of lines){
+  const cells = line.split(/[,\t;]+/);
+  for(let cell of cells){
+   cell = normalizeToken(cell);
+   if(!cell || cell.startsWith('#')) continue;
+   if(['SYMBOL','PAIR','COIN','العملة','الزوج'].includes(cell)) continue;
+
+   cell = cell.replace(/\s/g,'').replace('/','').replace('-','');
+   if(/^[A-Z0-9]{3,30}USDT$/.test(cell)){
+    output.add(cell);
+   }
   }
  }
+ return [...output];
+}
+
+async function getJSON(url){
+ const response = await fetch(url,{cache:'no-store'});
+ if(!response.ok) throw new Error('HTTP '+response.status);
+ return await response.json();
+}
+
+async function getExchangeInfo(){
+ if(exchangeSymbols) return exchangeSymbols;
+
+ const data = await getJSON(API+'/api/v3/exchangeInfo');
+ const map = new Map();
+
+ for(const item of data.symbols || []){
+  map.set(item.symbol,{
+   status:item.status,
+   quoteAsset:item.quoteAsset,
+   spot:item.isSpotTradingAllowed
+  });
+ }
+
+ exchangeSymbols = map;
+ return map;
+}
+
+async function validateSymbols(candidates){
+ const info = await getExchangeInfo();
+ const valid = [];
+ const invalid = [];
+
+ for(const symbol of candidates){
+  const item = info.get(symbol);
+
+  if(!item){
+   invalid.push({symbol,reason:'الزوج غير موجود في Binance'});
+   continue;
+  }
+
+  if(item.status !== 'TRADING'){
+   invalid.push({symbol,reason:'الزوج غير نشط للتداول'});
+   continue;
+  }
+
+  if(item.quoteAsset !== 'USDT'){
+   invalid.push({symbol,reason:'عملة التسعير ليست USDT'});
+   continue;
+  }
+
+  if(item.spot === false){
+   invalid.push({symbol,reason:'التداول الفوري غير متاح'});
+   continue;
+  }
+
+  valid.push(symbol);
+ }
+
+ return {valid,invalid};
+}
+
+function showRejected(){
+ $('rejectedCount').textContent = rejected.length;
+
+ if(!rejected.length){
+  $('rejectedList').textContent = 'لا توجد عملات مستبعدة.';
+  return;
+ }
+
+ const max = 60;
+ let html = rejected.slice(0,max).map(x =>
+  '<div>• <b dir="ltr">'+escapeHTML(x.symbol)+'</b> — '+escapeHTML(x.reason)+'</div>'
+ ).join('');
+
+ if(rejected.length > max){
+  html += '<div>و '+(rejected.length-max)+' عملة أخرى...</div>';
+ }
+
+ $('rejectedList').innerHTML = html;
+}
+
+function escapeHTML(value){
+ return String(value).replace(/[&<>"']/g, c => ({
+  '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'
+ }[c]));
+}
+
+$('csvFile').addEventListener('change', async event=>{
+ const file = event.target.files && event.target.files[0];
+ if(!file) return;
+
+ if(running){
+  setMessage('أوقف الماسح أولاً قبل تغيير قائمة العملات.');
+  event.target.value = '';
+  return;
+ }
+
+ try{
+  setMessage('جارٍ قراءة ملف CSV والتحقق من العملات...');
+  $('start').disabled = true;
+
+  const content = await file.text();
+  const candidates = parseCSV(content);
+
+  if(!candidates.length){
+   throw new Error('لم يتم العثور على رموز عملات صحيحة في الملف.');
+  }
+
+  const result = await validateSymbols(candidates);
+  symbols = result.valid;
+  rejected = result.invalid;
+
+  saveJSON(STORAGE.symbols,symbols);
+  showRejected();
+  updateCounts();
+
+  $('liststatus').textContent = symbols.length+' عملة صالحة';
+  $('csvInfo').textContent =
+   'تمت قراءة '+candidates.length+' رمزاً؛ المقبول '+symbols.length+
+   ' والمستبعد '+rejected.length+'.';
+
+  setMessage(symbols.length
+   ? 'تم اعتماد القائمة. الماسح سيعمل على هذه العملات فقط.'
+   : 'لا توجد عملات صالحة في الملف.');
+
+ }catch(error){
+  setMessage('خطأ: '+error.message);
+ }finally{
+  $('start').disabled = false;
+  event.target.value = '';
+ }
+});
+
+function sma(values, period){
+ const result = new Array(values.length).fill(null);
+ let sum = 0;
+
+ for(let i=0;i<values.length;i++){
+  sum += values[i];
+  if(i >= period) sum -= values[i-period];
+  if(i >= period-1) result[i] = sum/period;
+ }
+
+ return result;
+}
+
+function calculateRSI(closes, period=14){
+ const result = new Array(closes.length).fill(null);
+ if(closes.length <= period) return result;
+
+ let gain = 0, loss = 0;
+
+ for(let i=1;i<=period;i++){
+  const diff = closes[i]-closes[i-1];
+  if(diff>0) gain += diff;
+  else loss -= diff;
+ }
+
+ let avgGain = gain/period;
+ let avgLoss = loss/period;
+
+ result[period] = avgLoss === 0 ? 100 :
+  100-(100/(1+avgGain/avgLoss));
+
+ for(let i=period+1;i<closes.length;i++){
+  const diff = closes[i]-closes[i-1];
+  const currentGain = Math.max(diff,0);
+  const currentLoss = Math.max(-diff,0);
+
+  avgGain = ((avgGain*(period-1))+currentGain)/period;
+  avgLoss = ((avgLoss*(period-1))+currentLoss)/period;
+
+  result[i] = avgLoss === 0 ? 100 :
+   100-(100/(1+avgGain/avgLoss));
+ }
+
+ return result;
+}
+
+function calculateStochRSI(closes){
+ const rsi = calculateRSI(closes,14);
+ const raw = new Array(closes.length).fill(null);
+
+ for(let i=0;i<rsi.length;i++){
+  if(i<27 || rsi[i]===null) continue;
+
+  const window = rsi.slice(i-13,i+1);
+  if(window.some(x=>x===null)) continue;
+
+  const highest = Math.max(...window);
+  const lowest = Math.min(...window);
+  raw[i] = highest===lowest ? 0 :
+   ((rsi[i]-lowest)/(highest-lowest))*100;
+ }
+
+ const k = sma(raw.map(x=>x===null?0:x),3);
+ const d = sma(k.map(x=>x===null?0:x),3);
+
+ for(let i=0;i<raw.length;i++){
+  if(raw[i]===null){k[i]=null;d[i]=null;}
+ }
+
+ return {k,d};
+}
+
+function positiveCrosses(k,d){
+ const result=[];
+
+ for(let i=1;i<k.length;i++){
+  if(k[i-1]===null || d[i-1]===null || k[i]===null || d[i]===null) continue;
+
+  if(k[i-1] <= d[i-1] && k[i] > d[i]){
+   result.push(i);
+  }
+ }
+
+ return result;
+}
+
+function minLow(candles,index){
+ const from=Math.max(0,index-1);
+ const to=Math.min(candles.length-1,index+1);
+ let low=Infinity;
+
+ for(let i=from;i<=to;i++){
+  low=Math.min(low,candles[i].low);
+ }
+
+ return low;
+}
+
+function detectPattern(candles, minimumK){
+ if(candles.length<45) return null;
+
+ const closes=candles.map(c=>c.close);
+ const {k,d}=calculateStochRSI(closes);
+ const crosses=positiveCrosses(k,d);
+
+ if(crosses.length<4) return null;
+
+ const lastIndex=candles.length-1;
+ const finalCross=crosses[crosses.length-1];
+
+ // لا نقبل إلا التقاطع الموجود على الشمعة الحالية المفتوحة.
+ if(finalCross!==lastIndex) return null;
+
+ const finalK=k[finalCross];
+ if(finalK===null || finalK<minimumK || finalK>80) return null;
+
+ // نبحث عن الزوج الأول والثاني من التقاطعات السابقة.
+ // يجب أن تكون قيمة K في التقاطع الثاني أعلى من الأول،
+ // وأن يكون قاع الشموع الثلاث المحيطة به أقل من قاع الأول.
+ const earlier=crosses.slice(0,-1);
+
+ for(let secondPos=earlier.length-1;secondPos>=1;secondPos--){
+  const second=earlier[secondPos];
+  const secondLow=minLow(candles,second);
+  const secondK=k[second];
+
+  for(let firstPos=secondPos-1;firstPos>=0;firstPos--){
+   const first=earlier[firstPos];
+
+   if(!(secondK>k[first])) continue;
+
+   const firstLow=minLow(candles,first);
+   if(!(secondLow<firstLow)) continue;
+
+   const between=earlier.slice(secondPos+1);
+   const count=between.length;
+
+   // الحالات 3 و4 و5 تعني وجود 2 أو 3 أو 4 تقاطعات
+   // إيجابية بين التقاطع الثاني والتقاطع الحي الأخير.
+   if(count<2 || count>4) continue;
+
+   let valid=true;
+
+   for(const crossIndex of between){
+    if(!(minLow(candles,crossIndex)>secondLow)){
+     valid=false;
+     break;
+    }
+   }
+
+   if(!valid) continue;
+
+   // قاع الشموع الثلاث حول التقاطع الحي الأخير أعلى من قاع الثاني.
+   const finalLow=minLow(candles,finalCross);
+   if(!(finalLow>secondLow)) continue;
+
+   return {
+    caseNo:count+1,
+    firstK:k[first],
+    secondK:secondK,
+    finalK:finalK,
+    firstLow:firstLow,
+    secondLow:secondLow,
+    finalLow:finalLow,
+    candleTime:candles[lastIndex].openTime
+   };
+  }
+ }
+
  return null;
 }
-function recordSignal(sym,tf,sig){
- let id=key(sym,tf),now=Date.now(),entry=history.find(x=>x.id===id);
- if(!entry){entry={id,symbol:sym,tf,case:sig.case,firstSeen:now,lastSeen:now,live:true,appearances:1,k:sig.k};history.push(entry)}
- else {if(!entry.live)entry.appearances=(entry.appearances||1)+1;entry.live=true;entry.lastSeen=now;entry.case=sig.case;entry.k=sig.k}
+
+function parseKlines(data){
+ return data.map(row=>({
+  openTime:Number(row[0]),
+  open:Number(row[1]),
+  high:Number(row[2]),
+  low:Number(row[3]),
+  close:Number(row[4]),
+  volume:Number(row[5]),
+  closeTime:Number(row[6])
+ }));
 }
-function scanOne(sym,tf){let c=data.get(key(sym,tf));if(!c)return;let sig=detect(c,tf);let h=history.find(x=>x.id===key(sym,tf));if(sig)recordSignal(sym,tf,sig);else if(h&&h.live)h.live=false}
-function render(){
- let list=history.filter(x=>filter==='all'||(filter==='live'&&x.live)||(filter==='gone'&&!x.live)||(filter==='case1'&&x.case==='case1')||(filter==='case2'&&x.case==='case2'));
- list=list.slice().reverse();
- $('livecount').textContent=history.filter(x=>x.live).length;$('savedcount').textContent=history.length;
- if(!list.length){$('results').innerHTML='<div class="empty">لا توجد نتائج مطابقة حالياً.</div>';return}
- $('results').innerHTML=list.slice(0,500).map(x=>`<div class="item"><div><div class="coin">${x.symbol.replace('USDT','')}<span style="color:#7e91ad"> / USDT</span></div><div class="meta">${x.tf} · ${new Date(x.firstSeen).toLocaleString('ar-TN')} · مرات الظهور: ${x.appearances||1}</div></div><div class="right"><span class="tag ${x.case==='case2'?'c2':''}">${x.case==='case1'?'الحالة الأولى':'الحالة الثانية'}</span><span class="tag ${x.live?'':'off'}">${x.live?'حية':'اختفت'}</span></div></div>`).join('');
+
+async function fetchCandles(symbol){
+ const url=API+'/api/v3/klines?symbol='+encodeURIComponent(symbol)+
+  '&interval='+INTERVAL+'&limit='+LIMIT;
+
+ const data=await getJSON(url);
+ return parseKlines(data);
 }
-function runScan(){if(scanBusy)return;scanBusy=true;try{for(let s of symbols)for(let tf of selectedTF())scanOne(s,tf);save();render();$('lastscan').textContent='آخر مسح: '+new Date().toLocaleTimeString('ar-TN')}finally{scanBusy=false}}
-function updateCandle(sym,tf,k){let arr=data.get(key(sym,tf));if(!arr)return;let c={openTime:k.t,closeTime:k.T,o:+k.o,h:+k.h,l:+k.l,c:+k.c};let n=arr.length;if(arr[n-1].openTime===c.openTime)arr[n-1]=c;else{arr.push(c);if(arr.length>LIMIT)arr.shift()} }
-function connectStreams(){
- sockets.forEach(s=>{try{s.close()}catch{}});sockets=[];let streams=[];
- for(let sym of symbols)for(let tf of selectedTF())streams.push(sym.toLowerCase()+'@kline_'+tf);
- for(let i=0;i<streams.length;i+=800){let part=streams.slice(i,i+800),ws=new WebSocket('wss://stream.binance.com:9443/stream?streams='+part.join('/'));sockets.push(ws);
-  ws.onopen=()=>setConn(true,'متصل · مباشر');ws.onmessage=e=>{try{let m=JSON.parse(e.data),d=m.data;if(d&&d.e==='kline'){updateCandle(d.s,d.k.i,d.k);}}catch{}};
-  ws.onclose=()=>{if(running)setConn(false,'إعادة الاتصال...')};ws.onerror=()=>setConn(false,'مشكلة اتصال');
+
+function signalKey(symbol,caseNo,candleTime){
+ return symbol+'_'+caseNo+'_'+candleTime;
+}
+
+function recordSignal(symbol,pattern){
+ const key=signalKey(symbol,pattern.caseNo,pattern.candleTime);
+ const now=Date.now();
+ const existing=history.find(x=>x.key===key);
+
+ if(existing){
+  existing.live=true;
+  existing.lastSeen=now;
+  existing.k=pattern.finalK;
+  existing.low=pattern.finalLow;
+ }else{
+  history.unshift({
+   key,
+   symbol,
+   caseNo:pattern.caseNo,
+   time:now,
+   lastSeen:now,
+   candleTime:pattern.candleTime,
+   live:true,
+   k:pattern.finalK,
+   firstK:pattern.firstK,
+   secondK:pattern.secondK,
+   low:pattern.finalLow
+  });
+ }
+
+ liveSignals.set(symbol,key);
+ history=history.slice(0,MAX_HISTORY);
+ saveJSON(STORAGE.history,history);
+}
+
+function markNotLive(symbol){
+ const key=liveSignals.get(symbol);
+ if(!key) return;
+
+ const item=history.find(x=>x.key===key);
+ if(item){
+  item.live=false;
+  item.lastSeen=Date.now();
+  saveJSON(STORAGE.history,history);
+ }
+
+ liveSignals.delete(symbol);
+}
+
+async function scanOne(symbol){
+ try{
+  const candles=await fetchCandles(symbol);
+  const minimumK=Math.max(0,Math.min(80,Number($('range').value)||0));
+  const pattern=detectPattern(candles,minimumK);
+
+  if(pattern){
+   recordSignal(symbol,pattern);
+  }else{
+   markNotLive(symbol);
+  }
+
+ }catch(error){
+  console.warn('Scan error '+symbol,error);
  }
 }
-async function init(){
- if(running)return;running=true;$('start').disabled=true;$('stop').disabled=false;setConn(false,'تحميل الأزواج...');
- try{
-  if(!symbols.length)throw Error('ارفع ملف CSV صالحاً أولاً');$('pairs').textContent=symbols.length;
-  let tfs=selectedTF();if(!tfs.length)throw Error('اختر فريماً واحداً على الأقل');
-  let jobs=[];for(let s of symbols)for(let tf of tfs)jobs.push([s,tf]);
-  $('loadmsg').textContent='تحميل تاريخ المؤشرات: '+jobs.length+' مجموعة بيانات. اترك الصفحة مفتوحة حتى يكتمل التحميل.';
-  for(let i=0;i<jobs.length;i+=8){
-   if(!running)break;
-   let batch=jobs.slice(i,i+8);
-   await Promise.all(batch.map(async([s,tf])=>{try{let raw=await getJSON('/api/v3/klines?symbol='+s+'&interval='+tf+'&limit='+LIMIT);data.set(key(s,tf),raw.map(x=>({openTime:x[0],o:+x[1],h:+x[2],l:+x[3],c:+x[4],closeTime:x[6]})))}catch(e){}loaded++}));
-   $('loaded').textContent=loaded;$('bar').style.width=(loaded/jobs.length*100)+'%';if(i%40===0)await sleep(250);
-  }
-  if(!running)return;
-  connectStreams();runScan();timer=setInterval(runScan,30000);
-  $('loadmsg').textContent='اكتمل التحميل. التحديث الحي يعمل، وتتم مراجعة الحالات كل 30 ثانية.';
- }catch(e){$('loadmsg').textContent='تعذر بدء الماسح: '+e.message;stop()}
-}
-function stop(){running=false;clearInterval(timer);sockets.forEach(s=>{try{s.close()}catch{}});sockets=[];$('start').disabled=false;$('stop').disabled=true;setConn(false,'متوقف');$('loadmsg').textContent='تم إيقاف الاتصال. سجل النتائج محفوظ على الجهاز.'}
 
-$('csvFile').onchange=async e=>{let f=e.target.files&&e.target.files[0];if(!f)return;try{let arr=parseCSV(await f.text());if(!arr.length)throw Error('لم يتم العثور على رموز USDT');if(running)stop();symbols=arr;data.clear();loaded=0;$('pairs').textContent=arr.length;$('liststatus').textContent='تم تحميل '+arr.length+' عملة';$('csvInfo').textContent=arr.slice(0,8).join('، ')+(arr.length>8?' ...':'');$('loadmsg').textContent='سيتم فحص القائمة المرفوعة فقط.'}catch(err){$('loadmsg').textContent=err.message}};
-$('gap').value=localStorage.getItem('algo_oco_gap')||'0.20';$('gap').onchange=()=>{let v=Number($('gap').value);if(!Number.isFinite(v)||v<.01||v>5){v=.2;$('gap').value='0.20'}localStorage.setItem('algo_oco_gap',v.toFixed(2))};
-$('saveKeys').onclick=async()=>{let k=$('apiKey').value.trim(),s=$('secretKey').value;if(!k||!s){$('apiStatus').textContent='أدخل المفتاحين';return}if(!window.AlgoNative){$('apiStatus').textContent='يتطلب تطبيق Android';return}let ok=await window.AlgoNative.saveApiKeys(k,s);$('apiStatus').textContent=ok?'تم الحفظ المشفر':'فشل الحفظ';$('secretKey').value=''};
-$('testKeys').onclick=async()=>{if(!window.AlgoNative){$('apiStatus').textContent='يتطلب تطبيق Android';return}$('apiStatus').textContent='جارٍ الاختبار';$('apiStatus').textContent=await window.AlgoNative.testBinanceConnection()?'الاتصال ناجح':'فشل الاتصال'};
-$('start').onclick=init;$('stop').onclick=stop;
-$('range').onchange=()=>{if(running)runScan()};
-document.querySelectorAll('.filter').forEach(b=>b.onclick=()=>{document.querySelectorAll('.filter').forEach(x=>x.classList.remove('active'));b.classList.add('active');filter=b.dataset.filter;render()});
-$('showall').textContent='عرض الحية فقط';$('showall').onclick=()=>{showHistory=!showHistory;filter=showHistory?'all':'live';document.querySelectorAll('.filter').forEach(x=>x.classList.toggle('active',x.dataset.filter===filter));$('showall').textContent=showHistory?'عرض الحية فقط':'عرض السجل';render()};
-document.addEventListener('visibilitychange',()=>{if(!document.hidden&&running){if(sockets.some(s=>s.readyState!==1))connectStreams();runScan()}});
-window.addEventListener('pageshow',()=>{if(running){connectStreams();runScan()}});
-save();render();
-})();
-</script></body></html>
+async function runScan(){
+ if(!running || scanBusy) return;
+ scanBusy=true;
+
+ try{
+  loadedCount=0;
+  const batchSize=5;
+
+  for(let i=0;i<symbols.length;i+=batchSize){
+   if(!running) break;
+
+   const batch=symbols.slice(i,i+batchSize);
+   await Promise.all(batch.map(async symbol=>{
+    await scanOne(symbol);
+    loadedCount++;
+   }));
+
+   const progress=Math.min(100,Math.round((loadedCount/symbols.length)*100));
+   $('bar').style.width=progress+'%';
+   updateCounts();
+   render();
+  }
+
+  lastScanTime=Date.now();
+  $('lastscan').textContent='آخر فحص: '+new Date(lastScanTime).toLocaleTimeString('ar');
+  setMessage('اكتمل الفحص. يجري تحديث الإشارات الحية باستمرار.');
+
+ }finally{
+  scanBusy=false;
+  updateCounts();
+  render();
+ }
+}
+
+async function startScanner(){
+ if(running) return;
+
+ if(!symbols.length){
+  setMessage('ارفع ملف CSV يحتوي على أزواج USDT صالحة أولاً.');
+  return;
+ }
+
+ try{
+  $('start').disabled=true;
+  setMessage('جارٍ الاتصال بـ Binance...');
+  await getExchangeInfo();
+
+  running=true;
+  setStatus(true,'الماسح يعمل');
+  $('stop').disabled=false;
+  $('start').disabled=true;
+
+  setMessage('بدأ المسح على '+symbols.length+' عملة من قائمتك فقط.');
+  await runScan();
+
+  if(running){
+   scanTimer=setInterval(runScan,SCAN_DELAY);
+  }
+
+ }catch(error){
+  running=false;
+  setStatus(false,'خطأ اتصال');
+  $('start').disabled=false;
+  $('stop').disabled=true;
+  setMessage('تعذر بدء الماسح: '+error.message);
+ }
+}
+
+function stopScanner(){
+ running=false;
+
+ if(scanTimer){
+  clearInterval(scanTimer);
+  scanTimer=null;
+ }
+
+ setStatus(false,'متوقف');
+ $('start').disabled=false;
+ $('stop').disabled=true;
+ $('bar').style.width='0%';
+ setMessage('تم إيقاف الماسح. لن يتم البحث عن إشارات جديدة.');
+}
+
+$('start').addEventListener('click',startScanner);
+$('stop').addEventListener('click',stopScanner);
+
+function caseName(n){
+ return n===3?'الحالة الثالثة':n===4?'الحالة الرابعة':'الحالة الخامسة';
+}
+
+function render(){
+ const box=$('results');
+ let list=[...history];
+
+ if(filterMode==='live') list=list.filter(x=>x.live);
+ else if(filterMode==='gone') list=list.filter(x=>!x.live);
+ else if(filterMode==='case3') list=list.filter(x=>x.caseNo===3);
+ else if(filterMode==='case4') list=list.filter(x=>x.caseNo===4);
+ else if(filterMode==='case5') list=list.filter(x=>x.caseNo===5);
+
+ $('savedcount').textContent=history.length;
+ $('livecount').textContent=liveSignals.size;
+
+ if(!list.length){
+  box.innerHTML='<div class="empty">لا توجد نتائج في هذا القسم.</div>';
+  return;
+ }
+
+ box.innerHTML=list.slice(0,150).map(item=>{
+  const tagClass=item.caseNo===3?'':item.caseNo===4?'c4':'c5';
+  const liveClass=item.live?'':'off';
+  const liveText=item.live?'حية الآن':'اختفت';
+
+  return `
+  <div class="item">
+   <div>
+    <div class="coin">${escapeHTML(item.symbol)}</div>
+    <div class="meta">
+     ${caseName(item.caseNo)} · K: ${Number(item.k).toFixed(2)}<br>
+     الظهور: ${new Date(item.time).toLocaleString('ar')}
+    </div>
+   </div>
+   <div class="right">
+    <span class="tag ${tagClass}">${caseName(item.caseNo)}</span>
+    <span class="tag ${liveClass}">${liveText}</span>
+   </div>
+  </div>`;
+ }).join('');
+}
+
+document.querySelectorAll('.filter').forEach(button=>{
+ button.addEventListener('click',()=>{
+  document.querySelectorAll('.filter').forEach(b=>b.classList.remove('active'));
+  button.classList.add('active');
+  filterMode=button.dataset.filter;
+  render();
+ });
+});
+
+$('clearHistory').addEventListener('click',()=>{
+ if(!confirm('هل تريد حذف سجل الإشارات المحفوظ بالكامل؟')) return;
+
+ history=[];
+ liveSignals.clear();
+ saveJSON(STORAGE.history,history);
+ updateCounts();
+ render();
+});
+
+$('gap').addEventListener('change',()=>{
+ const value=Math.max(0.01,Math.min(5,Number($('gap').value)||0.20));
+ $('gap').value=value.toFixed(2);
+ localStorage.setItem(STORAGE.gap,String(value));
+});
+
+$('range').addEventListener('change',()=>{
+ const value=Math.max(0,Math.min(80,Number($('range').value)||0));
+ $('range').value=String(value);
+ localStorage.setItem(STORAGE.range,String(value));
+});
+
+// وظائف ربط مفاتيح API مع تطبيق Android الأصلي إن كانت متاحة.
+$('saveKeys').addEventListener('click',()=>{
+ const key=$('apiKey').value.trim();
+ const secret=$('secretKey').value.trim();
+
+ if(!key || !secret){
+  $('apiStatus').textContent='أدخل المفتاحين أولاً';
+  return;
+ }
+
+ try{
+  if(window.AlgoNative && typeof window.AlgoNative.saveApiKeys==='function'){
+   window.AlgoNative.saveApiKeys(key,secret);
+   $('apiStatus').textContent='تم إرسال طلب الحفظ للتطبيق';
+  }else{
+   $('apiStatus').textContent='الحفظ الأصلي غير متاح في هذه النسخة';
+  }
+ }catch(error){
+  $('apiStatus').textContent='تعذر الحفظ: '+error.message;
+ }
+});
+
+$('testKeys').addEventListener('click',()=>{
+ try{
+  if(window.AlgoNative && typeof window.AlgoNative.testBinanceConnection==='function'){
+   window.AlgoNative.testBinanceConnection();
+   $('apiStatus').textContent='جارٍ اختبار الاتصال...';
+  }else{
+   $('apiStatus').textContent='اختبار الاتصال يحتاج ربط Kotlin';
+  }
+ }catch(error){
+  $('apiStatus').textContent='تعذر الاختبار: '+error.message;
+ }
+});
+
+// عند العودة إلى التطبيق، نسترجع القائمة والسجل والإعدادات المحفوظة.
+loadSavedData();
+showRejected();
+setStatus(false,'غير متصل');
+</script>
+</body>
+</html>
