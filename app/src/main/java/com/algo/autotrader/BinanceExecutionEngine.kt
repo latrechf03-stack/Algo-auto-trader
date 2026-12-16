@@ -170,13 +170,25 @@ class BinanceExecutionEngine(context: Context) {
             "تعذر حفظ سجل الصفقة قبل الشراء؛ تم إيقاف التنفيذ"
         }
 
+        // Persist the client order ID before submitting BUY. This allows a
+        // later read-only reconciliation after a timeout or process death.
+        val buyClientOrderId = clientId("b")
+        val buyIntent = readStateObject(signalId)
+            ?: JSONObject().put("signalId", signalId)
+        buyIntent.put("buyClientOrderId", buyClientOrderId)
+            .put("state", TradeState.BUY_SUBMITTING.name)
+            .put("buySubmitStartedAt", System.currentTimeMillis())
+        check(prefs.edit().putString(stateKey(signalId), buyIntent.toString()).commit()) {
+            "تعذر حفظ معرّف أمر الشراء؛ تم إيقاف الإرسال"
+        }
+
         val buyParams = listOf(
             "symbol" to symbol,
             "side" to "BUY",
             "type" to "MARKET",
             "quoteOrderQty" to decimalText(quoteBudget),
             "newOrderRespType" to "FULL",
-            "newClientOrderId" to clientId("b")
+            "newClientOrderId" to buyClientOrderId
         )
 
         val buyResponse = try {
