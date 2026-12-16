@@ -105,6 +105,9 @@ input,button{font:inherit;color:var(--text);background:#0a1220;border:1px solid 
  <div style="margin-top:9px"><label for="secretKey">Secret Key</label><input id="secretKey" type="password" autocomplete="new-password" placeholder="Secret Key"></div>
  <div class="actions"><button id="saveKeys" class="btn secondary">حفظ المفاتيح</button><button id="testKeys" class="btn">اختبار الاتصال</button></div>
  <div class="note">يستخدم الحفظ الأصلي المشفر في Android إن كان متاحاً. لا تفعّل صلاحية السحب Withdraw ولا تشارك مفاتيحك.</div>
+ <div class="actions" style="margin-top:12px"><button id="inspectReconciliation" class="btn secondary">فحص حالة الأوامر (قراءة فقط)</button></div>
+ <div id="reconciliationStatus" class="statusbox" style="white-space:pre-wrap;margin-top:9px">لم يتم إجراء فحص المصالحة بعد.</div>
+ <div class="note">هذا الفحص يستعلم عن سجلات BUY وOCO المحفوظة فقط. لا يرسل أو يلغي أو يعدّل أي أمر، ولا يغيّر السجل المحلي. استخدم مفتاح API بصلاحية القراءة فقط.</div>
 </section>
 <div class="foot">ALGO AUTO TRADER · Binance Spot<br>إصدار مراقبة الإشارات — التداول الحقيقي غير مفعّل.</div>
 </div>
@@ -177,6 +180,27 @@ $('testKeys').addEventListener('click',()=>{
  if(window.AlgoNative&&typeof window.AlgoNative.testBinanceConnection==='function'){$('apiStatus').textContent='جارٍ اختبار الاتصال...';window.AlgoNative.testBinanceConnection();}
  else $('apiStatus').textContent='اختبار الاتصال يحتاج تطبيق Android الأصلي.';
 });
+$('inspectReconciliation').addEventListener('click',()=>{
+ if(!window.ReconciliationNative||typeof window.ReconciliationNative.inspectExecutionReconciliation!=='function'){
+  $('reconciliationStatus').textContent='جسر المصالحة غير متاح. تحقق من تحديث MainActivity.';return;
+ }
+ $('inspectReconciliation').disabled=true;
+ $('reconciliationStatus').textContent='جارٍ الاستعلام عن السجلات المحفوظة لدى Binance...';
+ const accepted=window.ReconciliationNative.inspectExecutionReconciliation();
+ if(!accepted){$('inspectReconciliation').disabled=false;$('reconciliationStatus').textContent='تعذر بدء الفحص.';}
+});
+window.onExecutionReconciliationResult=function(result){
+ $('inspectReconciliation').disabled=false;
+ if(!result||!result.ok){$('reconciliationStatus').textContent='فشل الفحص: '+(result?.message||'خطأ غير معروف');return;}
+ const lines=[result.message||'اكتمل الفحص.', 'عدد السجلات: '+(result.count||0)];
+ (result.items||[]).forEach((item,index)=>{
+  lines.push('',(index+1)+'. '+(item.symbol||'رمز غير معروف')+' — '+item.remoteKind,
+   'الحالة المحلية: '+item.localState,
+   'الحالة لدى Binance: '+(item.remoteStatus||'غير متاحة'),
+   'المعرّف: '+(item.remoteId||'غير متاح'),item.details||'');
+ });
+ $('reconciliationStatus').textContent=lines.join('\n');
+};
 try{const saved=JSON.parse(localStorage.getItem(STORAGE.symbols)||'[]');if(Array.isArray(saved))symbols=saved;}catch(e){}
 showSymbols();updateCapitalAllocation('--');setConnection(false,'غير متصل');
 
