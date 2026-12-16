@@ -72,8 +72,12 @@ class MainActivity : Activity() {
                 fileChooser?.onReceiveValue(null)
                 fileChooser = callback
 
+                // لا تقيّد مستعرض Android بنوع MIME واحد؛ كثير من مديري
+                // الملفات يصنّفون CSV على أنه application/octet-stream أو
+                // application/vnd.ms-excel، فيظهر الملف رمادياً عند استخدام text/csv.
+                // نسمح بالاختيار العام هنا، وتبقى خانة HTML مخصصة لملفات CSV.
                 val intent = Intent(Intent.ACTION_GET_CONTENT).apply {
-                    type = "text/csv"
+                    type = "*/*"
                     addCategory(Intent.CATEGORY_OPENABLE)
                 }
 
@@ -347,9 +351,6 @@ class MainActivity : Activity() {
 
                     put('usdtBalance', $jsTotal);
                     put('totalBalance', $jsTotal);
-                    if (window.updateCapitalAllocation) {
-                        window.updateCapitalAllocation($jsTotal);
-                    }
                     put('spotBalance', $jsSpot);
                     put('fundingBalance', $jsFunding);
                     put('earnBalance', $jsEarn);
