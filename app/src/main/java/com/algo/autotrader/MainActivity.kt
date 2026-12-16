@@ -41,6 +41,7 @@ class MainActivity : Activity() {
 
     // جسر معاينة الصفقة (حساب فقط، دون إرسال أوامر شراء أو بيع).
     private var tradePreviewBridge: TradePreviewBridge? = null
+    private var reconciliationBridge: BinanceReconciliationBridge? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -114,6 +115,23 @@ class MainActivity : Activity() {
         web.addJavascriptInterface(
             tradePreviewBridge!!,
             "TradePreviewNative"
+        )
+
+        // جسر المصالحة للقراءة فقط؛ لا يستدعي محرك التنفيذ ولا يرسل أوامر.
+        reconciliationBridge = BinanceReconciliationBridge(
+            webView = web,
+            credentials = {
+                val encryptedKey = prefs.getString("key", null)
+                    ?: error("احفظ مفاتيح API أولاً")
+                val encryptedSecret = prefs.getString("secret", null)
+                    ?: error("احفظ مفاتيح API أولاً")
+                decrypt(encryptedKey) to decrypt(encryptedSecret)
+            },
+            reconciler = BinanceExecutionReconciler(applicationContext)
+        )
+        web.addJavascriptInterface(
+            reconciliationBridge!!,
+            "ReconciliationNative"
         )
 
         setContentView(web)
@@ -610,12 +628,15 @@ class MainActivity : Activity() {
         // إيقاف جسر المعاينة قبل تدمير WebView.
         tradePreviewBridge?.shutdown()
         tradePreviewBridge = null
+        reconciliationBridge?.shutdown()
+        reconciliationBridge = null
 
         executor.shutdownNow()
 
         if (::web.isInitialized) {
             web.removeJavascriptInterface("AlgoNative")
             web.removeJavascriptInterface("TradePreviewNative")
+            web.removeJavascriptInterface("ReconciliationNative")
             web.destroy()
         }
 
