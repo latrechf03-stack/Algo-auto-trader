@@ -47,6 +47,12 @@ class BinanceExecutionReconcilerTest {
                         500 to """{"code":-1000,"msg":"simulated server error"}"""
                     responseMode == "not_found" ->
                         400 to """{"code":-2013,"msg":"Order does not exist"}"""
+                    responseMode == "oco_finished" ->
+                        200 to """{"orderListId":67891,"listOrderStatus":"ALL_DONE"}"""
+                    responseMode == "oco_rejected" ->
+                        200 to """{"orderListId":67892,"listOrderStatus":"REJECT"}"""
+                    responseMode == "malformed_json" ->
+                        200 to "not-json"
                     path == "/api/v3/order" ->
                         200 to """{"symbol":"BTCUSDT","orderId":12345,"status":"FILLED"}"""
                     path == "/api/v3/orderList" ->
@@ -136,6 +142,98 @@ class BinanceExecutionReconcilerTest {
         seed(
             "trade:signal-missing",
             """{"signalId":"signal-missing","symbol":"BTCUSDT","state":"BUY_UNKNOWN"}"""
+        )
+        val before = snapshot()
+
+        val result = reconciler().inspect("test-api-key", "test-secret")
+
+        assertEquals("MANUAL_REVIEW", result.single().remoteKind)
+        assertTrue(requests.isEmpty())
+        assertEquals(before, snapshot())
+    }
+
+
+    @Test
+    fun finishedAndRejectedOcoStatuses_areReturnedForManualReview_withoutLocalMutation() {
+        seed(
+            "trade:signal-finished",
+            """{"signalId":"signal-finished","symbol":"BTCUSDT","state":"PROTECTED","listClientOrderId":"oco-finished"}"""
+        )
+        responseMode = "oco_finished"
+        val beforeFinished = snapshot()
+        val finished = reconciler().inspect("test-api-key", "test-secret").single()
+        assertEquals("OCO_FOUND_FINISHED", finished.remoteKind)
+        assertEquals("ALL_DONE", finished.remoteStatus)
+        assertEquals(beforeFinished, snapshot())
+
+        context.getSharedPreferences("algo_trade_execution", Context.MODE_PRIVATE)
+            .edit().clear().commit()
+        requests.clear()
+        seed(
+            "trade:signal-rejected",
+            """{"signalId":"signal-rejected","symbol":"BTCUSDT","state":"OCO_UNKNOWN","listClientOrderId":"oco-rejected"}"""
+        )
+        responseMode = "oco_rejected"
+        val beforeRejected = snapshot()
+        val rejected = reconciler().inspect("test-api-key", "test-secret").single()
+        assertEquals("OCO_FOUND_REJECTED", rejected.remoteKind)
+        assertEquals("REJECT", rejected.remoteStatus)
+        assertEquals(beforeRejected, snapshot())
+        assertTrue(requests.all { it.first == "GET" })
+    }
+
+    @Test
+    fun unknownLocalState_isReportedForManualReview_withoutNetworkRequest() {
+        seed(
+            "trade:signal-unknown",
+            """{"signalId":"signal-unknown","symbol":"BTCUSDT","state":"NEW_FUTURE_STATE"}"""
+        )
+        val before = snapshot()
+
+        val result = reconciler().inspect("test-api-key", "test-secret")
+
+        assertEquals(1, result.size)
+        assertEquals("MANUAL_REVIEW", result.single().remoteKind)
+        assertEquals("NEW_FUTURE_STATE", result.single().localState)
+        assertTrue(requests.isEmpty())
+        assertEquals(before, snapshot())
+    }
+
+    @Test
+    fun malformedLocalRecord_isReportedAsCorrupt_withoutNetworkRequest() {
+        seed("trade:signal-corrupt", "{not-valid-json")
+        val before = snapshot()
+
+        val result = reconciler().inspect("test-api-key", "test-secret")
+
+        assertEquals(1, result.size)
+        assertEquals("CORRUPT_LOCAL_RECORD", result.single().localState)
+        assertEquals("NOT_QUERIED", result.single().remoteKind)
+        assertTrue(requests.isEmpty())
+        assertEquals(before, snapshot())
+    }
+
+    @Test
+    fun malformedBinanceResponse_isQueryFailed_andLocalRecordStaysUnchanged() {
+        responseMode = "malformed_json"
+        seed(
+            "trade:signal-malformed-response",
+            """{"signalId":"signal-malformed-response","symbol":"BTCUSDT","state":"BUY_UNKNOWN","buyClientOrderId":"buy-client-4"}"""
+        )
+        val before = snapshot()
+
+        val result = reconciler().inspect("test-api-key", "test-secret")
+
+        assertEquals("QUERY_FAILED", result.single().remoteKind)
+        assertEquals(before, snapshot())
+        assertEquals(listOf("GET"), requests.map { it.first })
+    }
+
+    @Test
+    fun missingOcoClientId_isManualReview_andDoesNotCallServer() {
+        seed(
+            "trade:signal-missing-oco",
+            """{"signalId":"signal-missing-oco","symbol":"BTCUSDT","state":"OCO_UNKNOWN"}"""
         )
         val before = snapshot()
 
