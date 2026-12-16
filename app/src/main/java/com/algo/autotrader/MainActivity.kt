@@ -39,6 +39,9 @@ class MainActivity : Activity() {
 
     private val executor = Executors.newSingleThreadExecutor()
 
+    // جسر معاينة الصفقة (حساب فقط، دون إرسال أوامر شراء أو بيع).
+    private var tradePreviewBridge: TradePreviewBridge? = null
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setupWebView()
@@ -72,10 +75,7 @@ class MainActivity : Activity() {
                 fileChooser?.onReceiveValue(null)
                 fileChooser = callback
 
-                // لا تقيّد مستعرض Android بنوع MIME واحد؛ كثير من مديري
-                // الملفات يصنّفون CSV على أنه application/octet-stream أو
-                // application/vnd.ms-excel، فيظهر الملف رمادياً عند استخدام text/csv.
-                // نسمح بالاختيار العام هنا، وتبقى خانة HTML مخصصة لملفات CSV.
+                // السماح باختيار CSV حتى عندما يصنّفه مدير الملفات بنوع MIME مختلف.
                 val intent = Intent(Intent.ACTION_GET_CONTENT).apply {
                     type = "*/*"
                     addCategory(Intent.CATEGORY_OPENABLE)
@@ -96,6 +96,26 @@ class MainActivity : Activity() {
         }
 
         web.addJavascriptInterface(Bridge(), "AlgoNative")
+
+        // يقرأ المفاتيح المشفرة من Android Keystore عند الحاجة فقط.
+        // لا يعيد المفتاح السري إلى JavaScript.
+        tradePreviewBridge = TradePreviewBridge(
+            webView = web,
+            credentials = {
+                val encryptedKey = prefs.getString("key", null)
+                    ?: error("احفظ مفاتيح API أولاً")
+                val encryptedSecret = prefs.getString("secret", null)
+                    ?: error("احفظ مفاتيح API أولاً")
+
+                decrypt(encryptedKey) to decrypt(encryptedSecret)
+            }
+        )
+
+        web.addJavascriptInterface(
+            tradePreviewBridge!!,
+            "TradePreviewNative"
+        )
+
         setContentView(web)
         web.loadUrl("file:///android_asset/index.html")
     }
@@ -584,10 +604,15 @@ class MainActivity : Activity() {
     }
 
     override fun onDestroy() {
+        // إيقاف جسر المعاينة قبل تدمير WebView.
+        tradePreviewBridge?.shutdown()
+        tradePreviewBridge = null
+
         executor.shutdownNow()
 
         if (::web.isInitialized) {
             web.removeJavascriptInterface("AlgoNative")
+            web.removeJavascriptInterface("TradePreviewNative")
             web.destroy()
         }
 
