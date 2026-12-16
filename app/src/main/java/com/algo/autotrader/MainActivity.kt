@@ -375,6 +375,9 @@ class MainActivity : Activity() {
                     put('fundingBalance', $jsFunding);
                     put('earnBalance', $jsEarn);
                     put('balanceStatus', $jsStatus);
+                    if (typeof window.updateCapitalAllocation === 'function') {
+                        window.updateCapitalAllocation($jsTotal);
+                    }
                 })();
                 """.trimIndent(),
                 null
