@@ -1,3 +1,4 @@
+
 package com.algo.autotrader
 
 import android.content.Context
@@ -45,11 +46,19 @@ class BinanceExecutionTransportTest {
         )
 
         try {
-            engine.signedRequest("POST", "/api/v3/order", emptyList(), "test-key", "test-secret")
+            engine.signedRequest(
+                "POST",
+                "/api/v3/order",
+                emptyList(),
+                "test-key",
+                "test-secret"
+            )
             fail("Expected an ambiguous execution result")
         } catch (e: BinanceExecutionEngine.UnknownExecutionException) {
             assertTrue(e.message.orEmpty().contains("غير معروفة"))
         }
+
+        assertEquals("Exactly one POST must be sent", 1, server.requestCount)
     }
 
     @Test
@@ -61,11 +70,19 @@ class BinanceExecutionTransportTest {
         )
 
         try {
-            engine.signedRequest("POST", "/api/v3/orderList/oco", emptyList(), "test-key", "test-secret")
+            engine.signedRequest(
+                "POST",
+                "/api/v3/orderList/oco",
+                emptyList(),
+                "test-key",
+                "test-secret"
+            )
             fail("Expected an ambiguous execution result")
         } catch (_: BinanceExecutionEngine.UnknownExecutionException) {
             // A 5xx does not prove that Binance did not accept the order.
         }
+
+        assertEquals("Exactly one POST must be sent", 1, server.requestCount)
     }
 
     @Test
@@ -77,13 +94,21 @@ class BinanceExecutionTransportTest {
         )
 
         try {
-            engine.signedRequest("POST", "/api/v3/order", emptyList(), "test-key", "test-secret")
+            engine.signedRequest(
+                "POST",
+                "/api/v3/order",
+                emptyList(),
+                "test-key",
+                "test-secret"
+            )
             fail("Expected a definite rejection")
         } catch (e: BinanceExecutionEngine.UnknownExecutionException) {
             fail("A 4xx response should not be classified as an unknown execution")
         } catch (e: IllegalStateException) {
             assertTrue(e.message.orEmpty().contains("HTTP 400"))
         }
+
+        assertEquals("Exactly one POST must be sent", 1, server.requestCount)
     }
 
     @Test
@@ -95,24 +120,42 @@ class BinanceExecutionTransportTest {
         )
 
         val response = engine.signedRequest(
-            "POST", "/api/v3/order", emptyList(), "test-key", "test-secret"
+            "POST",
+            "/api/v3/order",
+            emptyList(),
+            "test-key",
+            "test-secret"
         )
 
         assertEquals(123L, response.getLong("orderId"))
         assertEquals("FILLED", response.getString("status"))
+        assertEquals("Exactly one POST must be sent", 1, server.requestCount)
     }
 
     @Test
-    fun disconnectedPost_isUnknown() {
+    fun disconnectedPost_isUnknown_andIsNeverRetried() {
         server.enqueue(
             MockResponse().setSocketPolicy(SocketPolicy.DISCONNECT_AFTER_REQUEST)
         )
 
         try {
-            engine.signedRequest("POST", "/api/v3/order", emptyList(), "test-key", "test-secret")
+            engine.signedRequest(
+                "POST",
+                "/api/v3/order",
+                emptyList(),
+                "test-key",
+                "test-secret"
+            )
             fail("Expected an ambiguous execution result")
         } catch (_: BinanceExecutionEngine.UnknownExecutionException) {
             // The request may have reached the server before the connection dropped.
         }
+
+        // Critical safety assertion: no automatic second order submission.
+        assertEquals(
+            "A disconnected POST must never be automatically retried",
+            1,
+            server.requestCount
+        )
     }
 }
