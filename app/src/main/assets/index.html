@@ -12,6 +12,7 @@
 .card{background:linear-gradient(160deg,#131e30,#0e1726);border:1px solid var(--line);border-radius:17px;padding:14px;margin-bottom:12px;box-shadow:0 10px 30px #0002}.head{margin-bottom:12px}.head b{font-size:14px}.muted,label{color:var(--muted);font-size:11px}label{display:block;margin:0 0 6px}
 input,button{font:inherit;color:var(--text);background:#0a1220;border:1px solid #2a3b55;border-radius:10px;padding:10px;width:100%;outline:none}input{font-size:13px}input[type=file]{min-height:48px;padding:7px;color:#edf3ff!important;background:#101d30!important;border:1px solid #426080;border-radius:11px;color-scheme:dark}input[type=file]::file-selector-button{margin-inline-end:10px;padding:8px 13px;color:#f4f8ff;background:#23415f;border:1px solid #52769b;border-radius:8px}button{cursor:pointer}button:disabled{opacity:.4;cursor:not-allowed}.actions{display:flex;gap:8px;margin-top:11px}.btn{border:0;background:linear-gradient(135deg,#18b88d,#1687c8);font-weight:750;color:#04151a}.btn.secondary{background:#18263a;border:1px solid #2b405d;color:var(--text)}.btn.stop{background:#3a1d2a;border:1px solid #713044;color:#ff9bad}
 .grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.stat{background:#0a1321;border:1px solid #1e2c40;border-radius:12px;padding:11px;min-width:0}.stat strong{font-size:19px;display:block;direction:ltr;text-align:right;overflow-wrap:anywhere}.stat span{font-size:10px;color:var(--muted)}.note{font-size:10px;color:var(--muted);line-height:1.8;margin-top:9px}.statusbox{background:#0a1321;border:1px solid #1e2c40;border-radius:11px;padding:10px;font-size:11px;line-height:1.8;color:var(--muted)}.list{max-height:150px;overflow:auto;font-size:11px;line-height:1.9;color:#c8d5e8;direction:ltr;text-align:left}.badge{font-size:10px;border-radius:7px;padding:5px 8px;background:#243451;color:#9bc5ff;white-space:nowrap}.foot{text-align:center;color:#70819a;font-size:10px;line-height:1.8;margin-top:14px}
+.preview-row{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px 2px;border-bottom:1px solid #233148}.preview-row b{direction:ltr;text-align:left;font-size:12px}.preview-row button{width:auto;min-width:92px;padding:7px 10px;font-size:11px}.preview-data{margin-top:10px;white-space:pre-line;direction:rtl}
 @media(min-width:650px){.grid{grid-template-columns:repeat(4,minmax(0,1fr))}.wrap{padding-top:24px}.card{padding:17px}}
 </style>
 </head>
@@ -37,6 +38,13 @@ input,button{font:inherit;color:var(--text);background:#0a1220;border:1px solid 
  <div class="statusbox" id="loadmsg" style="margin-top:9px">جاهز. ارفع CSV ثم اضغط START.</div>
  <div class="statusbox" id="signalResults" style="margin-top:10px">لا توجد إشارات بعد.</div>
  <div class="note">تظهر أسماء العملات فقط. منطق اكتشاف الحالات محفوظ كما في النسخة الحالية.</div>
+</section>
+
+<section class="card">
+ <div class="head"><b>معاينة الصفقة</b><span class="badge">PREVIEW ONLY</span></div>
+ <div id="previewButtons" class="statusbox">ستظهر هنا العملات المؤكدة لطلب معاينة حساباتها.</div>
+ <div id="previewStatus" class="statusbox preview-data" style="margin-top:9px">لم يتم طلب معاينة بعد.</div>
+ <div class="note">المعاينة تقرأ رصيد Spot والسعر وفلاتر الزوج من Binance، ولا ترسل أي أمر. عدد الصفقات المفتوحة يمرر حالياً كصفر لأن تتبع الصفقات الفعلية لم يُبنَ بعد؛ لذلك لا تعتمد على فحص حد الصفقات كحماية تداول في هذه المرحلة.</div>
 </section>
 
 <section class="card">
@@ -109,6 +117,7 @@ let symbols=[];
 function setConnection(ok,text){$('dot').className=ok?'dot on':'dot';$('connection').textContent=text;}
 function updateCapitalAllocation(totalText){
  const total=Number(String(totalText).replace(/,/g,''));
+ window.totalCapitalUsdt=Number.isFinite(total)&&total>0?total:null;
  if(!Number.isFinite(total)||total<0){$('perTradeCapital').textContent='--';return;}
  $('perTradeCapital').textContent=(total*.10).toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:8});
 }
@@ -252,11 +261,65 @@ async function mapLimit(items,limit,fn,deadline=Infinity){
   }
  });await Promise.all(workers);return done;
 }
+function renderPreviewButtons(items){
+ const unique=[];const seen=new Set();
+ for(const item of items){if(!seen.has(item.symbol)){seen.add(item.symbol);unique.push(item);}}
+ if(!unique.length){$('previewButtons').textContent='لا توجد إشارات مؤكدة لمعاينتها.';return;}
+ $('previewButtons').innerHTML=unique.map((x,i)=>`<div class="preview-row"><b>${esc(x.symbol)}</b><button class="btn secondary" data-preview-index="${i}">معاينة الحساب</button></div>`).join('');
+ $('previewButtons').dataset.items=JSON.stringify(unique.map(x=>({symbol:x.symbol,signalClose:x.signalClose,signalLow:x.signalLow})));
+}
 function renderSignalList(items){
- if(!items.length){$('signalResults').textContent='لا توجد إشارات اجتازت التحقق النهائي في هذه الدورة.';return;}
+ if(!items.length){$('signalResults').textContent='لا توجد إشارات اجتازت التحقق النهائي في هذه الدورة.';renderPreviewButtons([]);return;}
  const names=[...new Set(items.map(x=>x.symbol))];
  $('signalResults').innerHTML=names.map(s=>`<div style="padding:8px 2px;border-bottom:1px solid #233148;direction:ltr;text-align:left"><b>${esc(s)}</b></div>`).join('');
+ renderPreviewButtons(items);
 }
+let previewBusy=false;
+$('previewButtons').addEventListener('click',e=>{
+ const button=e.target.closest('button[data-preview-index]');if(!button||previewBusy)return;
+ if(!window.TradePreviewNative||typeof window.TradePreviewNative.previewTrade!=='function'){
+  $('previewStatus').textContent='جسر المعاينة غير متاح. تأكد من إضافة TradePreviewBridge إلى MainActivity.';return;
+ }
+ const total=window.totalCapitalUsdt;
+ if(!Number.isFinite(total)||total<=0){
+  $('previewStatus').textContent='حدّث الأرصدة أولاً حتى تتوفر قيمة إجمالي رأس المال.';return;
+ }
+ let items=[];try{items=JSON.parse($('previewButtons').dataset.items||'[]');}catch(_){}
+ const item=items[Number(button.dataset.previewIndex)];if(!item)return;
+ previewBusy=true;
+ $('previewButtons').querySelectorAll('button').forEach(b=>b.disabled=true);
+ $('previewStatus').textContent='جارٍ جلب السعر ورصيد Spot وفلاتر الزوج من Binance...';
+ const accepted=window.TradePreviewNative.previewTrade(
+  item.symbol,String(total),String(item.signalClose),String(item.signalLow),
+  String(Number($('gap').value)||0.20),0
+ );
+ if(!accepted){
+  previewBusy=false;$('previewButtons').querySelectorAll('button').forEach(b=>b.disabled=false);
+  $('previewStatus').textContent='تعذر بدء المعاينة. تحقق من بيانات الإشارة ومفاتيح API.';
+ }
+});
+window.onTradePreviewResult=function(result){
+ previewBusy=false;$('previewButtons').querySelectorAll('button').forEach(b=>b.disabled=false);
+ if(!result||!result.ok){
+  $('previewStatus').textContent='تعذرت المعاينة: '+(result?.message||'خطأ غير معروف');return;
+ }
+ const lines=[
+  'الزوج: '+result.symbol,
+  'السعر الحالي: '+result.currentPrice,
+  'إجمالي رأس المال: '+result.totalCapitalUsdt+' USDT',
+  'USDT الحر في Spot: '+result.spotFreeUsdt,
+  'ميزانية الصفقة: '+result.quoteBudgetUsdt+' USDT',
+  'R: '+result.riskR,
+  'الدخول المرجعي: '+result.entryReference,
+  'الهدف: '+result.targetPrice,
+  'وقف الخسارة: '+result.stopTriggerPrice,
+  'Stop Limit: '+result.stopLimitPrice,
+  'الكمية التقديرية: '+result.estimatedBaseQuantity,
+  result.message||'نجحت المعاينة.'
+ ];
+ $('previewStatus').textContent=lines.join('\n');
+};
+function renderSignalListUnused(){}
 async function firstPass(closeTime,cycleKey){
  if(!engineRunning||cycleState.scanDone)return;cycleState.scanDone=true;cycleState.key=cycleKey;cycleState.eligible=[];
  setPhase('المسح الشامل');$('loadmsg').textContent='المسح الأول: فحص أزواج CSV على فريم 4H...';
