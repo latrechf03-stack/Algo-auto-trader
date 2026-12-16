@@ -150,13 +150,41 @@ function updateCapitalAllocation(totalText){
 window.updateCapitalAllocation=updateCapitalAllocation;
 function escapeHTML(value){return String(value).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
 function parseCSV(text){
- const lines=text.replace(/^\uFEFF/,'').split(/\r?\n/),found=new Set();
- for(const line of lines){
-  const cells=line.split(/[,\t;]+/).map(x=>String(x||'').trim().toUpperCase().replace(/["']/g,''));
-  for(let i=0;i<cells.length;i++){
-   let token=cells[i].replace(/\s/g,'').replace('/','').replace('-','');
-   if(/^[A-Z0-9]{2,20}$/.test(token)&&cells[i+1]==='USDT')token+='USDT';
-   if(/^[A-Z0-9]{3,30}USDT$/.test(token)&&token!=='SYMBOLUSDT'&&token!=='PAIRUSDT')found.add(token);
+ // قارئ CSV يدعم علامات الاقتباس والفواصل المختلفة، ويقبل الرموز القصيرة وغير اللاتينية.
+ const source=String(text||'').replace(/^\uFEFF/,''),firstLine=(source.split(/\r?\n/,1)[0]||'');
+ const delimiter=firstLine.includes('\t')?'\t':firstLine.includes(';')?';':',';
+ const rows=[];let row=[],cell='',quoted=false;
+ for(let i=0;i<source.length;i++){
+  const ch=source[i];
+  if(ch==='"'){
+   if(quoted&&source[i+1]==='"'){cell+='"';i++;}else quoted=!quoted;
+  }else if(ch===delimiter&&!quoted){row.push(cell);cell='';}
+  else if((ch==='\n'||ch==='\r')&&!quoted){
+   if(ch==='\r'&&source[i+1]==='\n')i++;
+   row.push(cell);if(row.some(v=>String(v).trim()!==''))rows.push(row);row=[];cell='';
+  }else cell+=ch;
+ }
+ row.push(cell);if(row.some(v=>String(v).trim()!==''))rows.push(row);
+ if(!rows.length)return [];
+ const clean=v=>String(v??'').trim().replace(/^\s*["']|["']\s*$/g,'');
+ const header=rows[0].map(v=>clean(v).toLowerCase());
+ const symbolCol=header.findIndex(v=>['symbol','pair','ticker','العملة','رمز العملة'].includes(v));
+ const start=symbolCol>=0?1:0,found=new Set();
+ const normalize=value=>{
+  const token=clean(value).toUpperCase().replace(/[\s\/_-]/g,'');
+  if(!token||['SYMBOL','PAIR','TICKER'].includes(token))return '';
+  if(token.endsWith('USDT')){const base=token.slice(0,-4);return base.length>0&&base.length<=30?token:'';}
+  return '';
+ };
+ for(let r=start;r<rows.length;r++){
+  const cells=rows[r];
+  if(symbolCol>=0){const token=normalize(cells[symbolCol]);if(token)found.add(token);}
+  else for(let c=0;c<cells.length;c++){
+   const token=normalize(cells[c]);if(token)found.add(token);
+   if(String(cells[c]||'').trim()&&String(cells[c+1]||'').trim().toUpperCase()==='USDT'){
+    const base=clean(cells[c]).toUpperCase().replace(/[\s\/_-]/g,'');
+    if(base.length>0&&base.length<=26)found.add(base+'USDT');
+   }
   }
  }
  return [...found];
