@@ -48,7 +48,8 @@ class BinanceExecutionEngine(context: Context) {
         OCO_UNKNOWN,
         BOUGHT_UNPROTECTED,
         PROTECTED,
-        CLOSED
+        CLOSED,
+        MANUAL_REVIEW
     }
 
     data class ExecutionRequest(
@@ -108,8 +109,11 @@ class BinanceExecutionEngine(context: Context) {
                 explicitConfirmation
         )
 
-        val existing = readState(signalId)
-        if (existing != null) {
+        // Any prior key blocks a second BUY, even if its value is malformed,
+        // has an unknown state, or cannot be decoded. Never treat corruption
+        // as proof that no order was previously submitted.
+        if (prefs.contains(stateKey(signalId))) {
+            val existing = readState(signalId) ?: TradeState.MANUAL_REVIEW
             return@synchronized resultFromStored(signalId, existing)
         }
 
@@ -650,39 +654,29 @@ class BinanceExecutionEngine(context: Context) {
 
     private fun countReservedPositions(): Int {
         return prefs.all.entries.count { (key, value) ->
-            if (!key.startsWith(STATE_PREFIX) || value !is String) return@count false
-            val state = try {
-                JSONObject(value).optString("state")
-            } catch (_: Exception) {
-                ""
-            }
-            state in setOf(
-                TradeState.BUY_SUBMITTING.name,
-                TradeState.BUY_UNKNOWN.name,
-                TradeState.OCO_SUBMITTING.name,
-                TradeState.OCO_UNKNOWN.name,
-                TradeState.BOUGHT_UNPROTECTED.name,
-                TradeState.PROTECTED.name
-            )
+            key.startsWith(STATE_PREFIX) && ExecutionSafetyPolicy.isReservedRecord(value)
         }
     }
 
     private fun readState(signalId: String): TradeState? {
-        val state = readStateObject(signalId)?.optString("state") ?: return null
-        return try { TradeState.valueOf(state) } catch (_: Exception) { null }
+        val raw = prefs.all[stateKey(signalId)] as? String ?: return null
+        return ExecutionSafetyPolicy.parseState(raw)
     }
 
     private fun readStateObject(signalId: String): JSONObject? {
-        val raw = prefs.getString(stateKey(signalId), null) ?: return null
+        val raw = prefs.all[stateKey(signalId)] as? String ?: return null
         return try { JSONObject(raw) } catch (_: Exception) { null }
     }
 
     private fun resultFromStored(signalId: String, state: TradeState): ExecutionResult {
         val record = readStateObject(signalId)
+        val safeState = if (state == TradeState.MANUAL_REVIEW) TradeState.MANUAL_REVIEW else state
         return ExecutionResult(
             signalId = signalId,
-            state = state,
-            message = record?.optString("note")
+            state = safeState,
+            message = if (safeState == TradeState.MANUAL_REVIEW)
+                "يوجد سجل سابق تالف أو بحالة غير معروفة لهذه الإشارة؛ تم منع الشراء ويلزم الفحص اليدوي."
+            else record?.optString("note")
                 ?.takeIf { it.isNotBlank() }
                 ?: "تم العثور على سجل سابق لهذه الإشارة؛ منعاً لتكرار الشراء لن يعاد إرسال الأمر.",
             buyOrderId = record?.optString("buyOrderId")?.takeIf { it.isNotBlank() },
@@ -717,4 +711,26 @@ class BinanceExecutionEngine(context: Context) {
         (e.message ?: e.javaClass.simpleName).take(350)
 
     private class UnknownExecutionException(message: String) : Exception(message)
+}
+
+
+/** Pure fail-closed policy shared by the engine and its unit tests. */
+internal object ExecutionSafetyPolicy {
+    fun parseState(raw: String): BinanceExecutionEngine.TradeState? = try {
+        val name = JSONObject(raw).optString("state", "")
+        BinanceExecutionEngine.TradeState.valueOf(name)
+    } catch (_: Exception) {
+        null
+    }
+
+    /** Corrupt, non-string, and unknown-state records reserve capacity. */
+    fun isReservedRecord(value: Any?): Boolean {
+        if (value !is String) return true
+        return try {
+            val name = JSONObject(value).optString("state", "")
+            name !in setOf("CLOSED", "BUY_REJECTED")
+        } catch (_: Exception) {
+            true
+        }
+    }
 }
