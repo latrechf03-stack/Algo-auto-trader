@@ -54,14 +54,15 @@ class BinanceExecutionReconciler(
         }
 
         val entries = prefs.all.entries
-            .filter { it.key.startsWith(STATE_PREFIX) && it.value is String }
+            .filter { it.key.startsWith(STATE_PREFIX) }
             .sortedBy { it.key }
 
         val results = mutableListOf<Inspection>()
 
         for ((key, raw) in entries) {
             val record = try {
-                JSONObject(raw as String)
+                if (raw !is String) throw IllegalArgumentException("السجل المحلي ليس نصاً")
+                JSONObject(raw)
             } catch (_: Exception) {
                 results += Inspection(
                     signalId = key.removePrefix(STATE_PREFIX),
@@ -110,6 +111,14 @@ class BinanceExecutionReconciler(
                     results += Inspection(
                         signalId, symbol, state, "MANUAL_REVIEW",
                         details = "السجل يشير إلى شراء غير محمي. افحص الرصيد والأوامر المفتوحة في Binance يدوياً فوراً؛ لم ينفذ هذا الفاحص أي إجراء."
+                    )
+                }
+
+                else -> {
+                    results += Inspection(
+                        signalId, symbol, state.ifBlank { "UNKNOWN_LOCAL_STATE" },
+                        "MANUAL_REVIEW",
+                        details = "حالة السجل المحلي غير معروفة لهذا الإصدار. لم يتم إرسال أي طلب إلى Binance؛ يلزم فحص السجل يدوياً."
                     )
                 }
             }
