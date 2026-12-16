@@ -1,0 +1,640 @@
+package com.algo.autotrader
+
+import android.content.Context
+import org.json.JSONArray
+import org.json.JSONObject
+import java.math.BigDecimal
+import java.math.RoundingMode
+import java.net.HttpURLConnection
+import java.net.URL
+import java.net.URLEncoder
+import java.util.Locale
+import java.util.UUID
+import javax.crypto.Mac
+import javax.crypto.spec.SecretKeySpec
+
+/**
+ * Binance Spot execution module.
+ *
+ * SAFETY:
+ * - Live trading is OFF by default.
+ * - No order can be sent unless both the persisted app setting and
+ *   the explicit confirmation phrase are supplied.
+ * - A timeout after submitting a BUY is treated as UNKNOWN, never retried.
+ * - If OCO placement fails after a fill, the position is persisted as
+ *   UNPROTECTED and an error is returned. No automatic market sell is sent.
+ *
+ * This class is deliberately not connected to the UI in this stage.
+ */
+class BinanceExecutionEngine(context: Context) {
+
+    companion object {
+        const val CONFIRMATION_PHRASE = "I_ACCEPT_REAL_SPOT_ORDERS"
+        private const val BASE_URL = "https://api.binance.com"
+        private const val PREFS = "algo_trade_execution"
+        private const val STATE_PREFIX = "trade:"
+        private const val MAX_OPEN_TRADES = 10
+        private const val RECV_WINDOW = 5000L
+    }
+
+    enum class TradeState {
+        BUY_SUBMITTING,
+        BUY_UNKNOWN,
+        BUY_REJECTED,
+        BOUGHT_UNPROTECTED,
+        PROTECTED,
+        CLOSED
+    }
+
+    data class ExecutionRequest(
+        val signalId: String,
+        val plan: TradingPreflight.Plan
+    )
+
+    data class ExecutionResult(
+        val signalId: String,
+        val state: TradeState,
+        val message: String,
+        val buyOrderId: String? = null,
+        val ocoOrderListId: String? = null,
+        val executedBaseQty: String? = null,
+        val averageFillPrice: String? = null
+    )
+
+    private val prefs = context.applicationContext
+        .getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+
+    private val lock = Any()
+
+    /**
+     * This flag is stored separately from the code default.
+     * Absence of a value means disabled.
+     */
+    fun isLiveTradingEnabled(): Boolean =
+        prefs.getBoolean("live_trading_enabled", false)
+
+    /**
+     * UI should call this only after a deliberate user action.
+     * Merely saving API keys must never enable trading.
+     */
+    fun setLiveTradingEnabled(enabled: Boolean) {
+        prefs.edit().putBoolean("live_trading_enabled", enabled).apply()
+    }
+
+    fun execute(
+        request: ExecutionRequest,
+        apiKey: String,
+        secret: String,
+        explicitConfirmation: String
+    ): ExecutionResult = synchronized(lock) {
+        val signalId = request.signalId.trim()
+        require(signalId.matches(Regex("[A-Za-z0-9._:-]{8,160}"))) {
+            "معرّف الإشارة غير صالح"
+        }
+        require(apiKey.isNotBlank() && secret.isNotBlank()) {
+            "مفاتيح Binance غير متاحة"
+        }
+
+        // Hard gate: default OFF, plus explicit confirmation.
+        TradingPreflight.requireLiveTradingAuthorization(
+            isLiveTradingEnabled(),
+            if (explicitConfirmation == CONFIRMATION_PHRASE)
+                TradingPreflight.REQUIRED_CONFIRMATION
+            else
+                explicitConfirmation
+        )
+
+        val existing = readState(signalId)
+        if (existing != null) {
+            return@synchronized resultFromStored(signalId, existing)
+        }
+
+        val openCount = countReservedPositions()
+        check(openCount < MAX_OPEN_TRADES) {
+            "تم بلوغ الحد الأقصى: $MAX_OPEN_TRADES صفقات"
+        }
+
+        val symbol = request.plan.symbol.uppercase(Locale.US)
+        require(symbol.endsWith("USDT")) { "يسمح بأزواج USDT فقط" }
+
+        // Re-check symbol trading status and current filters immediately before BUY.
+        val symbolInfo = fetchSymbolInfo(symbol)
+        check(symbolInfo.optString("status") == "TRADING") {
+            "الزوج غير متاح للتداول حالياً"
+        }
+        val filters = parseFilters(symbolInfo)
+
+        val targetForFilter = request.plan.targetPrice
+        val stopForFilter = request.plan.stopTriggerPrice
+        val stopLimitForFilter = request.plan.stopLimitPrice
+        validateLimitPrice(targetForFilter, filters, "سعر الهدف")
+        validateLimitPrice(stopForFilter, filters, "سعر وقف الخسارة")
+        validateLimitPrice(stopLimitForFilter, filters, "سعر Stop Limit")
+
+        val currentPrice = publicTickerPrice(symbol)
+        check(request.plan.targetPrice > currentPrice) {
+            "تم إلغاء الإشارة: الهدف لم يعد أعلى من السعر الحالي"
+        }
+        check(currentPrice > request.plan.stopTriggerPrice) {
+            "تم إلغاء الإشارة: السعر الحالي أصبح دون وقف الخسارة"
+        }
+
+        val balances = signedGet("/api/v3/account", emptyList(), apiKey, secret)
+            .getJSONArray("balances")
+        val freeUsdt = findFreeBalance(balances, "USDT")
+        val quoteBudget = request.plan.quoteBudgetUsdt
+            .min(freeUsdt)
+            .setScale(8, RoundingMode.DOWN)
+
+        check(quoteBudget.signum() > 0) { "لا يوجد USDT حر كافٍ في Spot" }
+        check(quoteBudget >= filters.minNotional) {
+            "ميزانية الصفقة أقل من الحد الأدنى الحالي للزوج"
+        }
+
+        val persistedBeforeBuy = JSONObject()
+            .put("signalId", signalId)
+            .put("symbol", symbol)
+            .put("state", TradeState.BUY_SUBMITTING.name)
+            .put("createdAt", System.currentTimeMillis())
+            .put("quoteBudget", quoteBudget.toPlainString())
+            .put("targetPrice", request.plan.targetPrice)
+            .put("stopTriggerPrice", request.plan.stopTriggerPrice)
+            .put("stopLimitPrice", request.plan.stopLimitPrice)
+
+        // Persist intent before sending an irreversible request.
+        check(prefs.edit().putString(stateKey(signalId), persistedBeforeBuy.toString()).commit()) {
+            "تعذر حفظ سجل الصفقة قبل الشراء؛ تم إيقاف التنفيذ"
+        }
+
+        val buyParams = listOf(
+            "symbol" to symbol,
+            "side" to "BUY",
+            "type" to "MARKET",
+            "quoteOrderQty" to decimalText(quoteBudget),
+            "newOrderRespType" to "FULL",
+            "newClientOrderId" to clientId("b")
+        )
+
+        val buyResponse = try {
+            signedPost("/api/v3/order", buyParams, apiKey, secret)
+        } catch (e: UnknownExecutionException) {
+            updateState(signalId, TradeState.BUY_UNKNOWN, e.message ?: "حالة الشراء غير معروفة")
+            return@synchronized ExecutionResult(
+                signalId,
+                TradeState.BUY_UNKNOWN,
+                "حالة تنفيذ الشراء غير معروفة. لا تعاود المحاولة قبل مراجعة سجل Binance."
+            )
+        } catch (e: Exception) {
+            updateState(signalId, TradeState.BUY_REJECTED, e.message ?: "رفض طلب الشراء")
+            return@synchronized ExecutionResult(
+                signalId,
+                TradeState.BUY_REJECTED,
+                "لم يتم تأكيد الشراء: ${safeMessage(e)}"
+            )
+        }
+
+        val buyOrderId = buyResponse.optString("orderId", "")
+        val executedQty = buyResponse.optString("executedQty", "0")
+            .toBigDecimalOrNull() ?: BigDecimal.ZERO
+
+        if (executedQty.signum() <= 0) {
+            updateState(signalId, TradeState.BUY_REJECTED, "لم تُنفذ أي كمية")
+            return@synchronized ExecutionResult(
+                signalId,
+                TradeState.BUY_REJECTED,
+                "لم تُنفذ أي كمية من أمر الشراء.",
+                buyOrderId = buyOrderId.ifBlank { null }
+            )
+        }
+
+        val fills = buyResponse.optJSONArray("fills") ?: JSONArray()
+        if (fills.length() == 0) {
+            updateState(signalId, TradeState.BOUGHT_UNPROTECTED,
+                "تم تنفيذ شراء لكن لا تتوفر تفاصيل fills للتحقق من صافي الكمية.")
+            return@synchronized ExecutionResult(
+                signalId,
+                TradeState.BOUGHT_UNPROTECTED,
+                "تم الشراء، لكن تعذر التحقق من صافي الكمية والعمولة. لم يتم إنشاء OCO؛ راجع الحساب فوراً.",
+                buyOrderId = buyOrderId,
+                executedBaseQty = decimalText(executedQty)
+            )
+        }
+
+        val fillCommissions = mutableListOf<TradingPreflight.FillCommission>()
+        var quoteSpent = BigDecimal.ZERO
+        var baseFilled = BigDecimal.ZERO
+
+        for (i in 0 until fills.length()) {
+            val fill = fills.getJSONObject(i)
+            val qty = fill.optString("qty", "0").toBigDecimalOrNull() ?: BigDecimal.ZERO
+            val price = fill.optString("price", "0").toBigDecimalOrNull() ?: BigDecimal.ZERO
+            val commission = fill.optString("commission", "0").toBigDecimalOrNull() ?: BigDecimal.ZERO
+            val commissionAsset = fill.optString("commissionAsset", "")
+            baseFilled = baseFilled.add(qty)
+            quoteSpent = quoteSpent.add(qty.multiply(price))
+            fillCommissions.add(
+                TradingPreflight.FillCommission(commission, commissionAsset)
+            )
+        }
+
+        val baseAsset = symbol.removeSuffix("USDT")
+        val netQty = try {
+            TradingPreflight.netBaseQuantity(baseFilled, fillCommissions, baseAsset)
+        } catch (e: Exception) {
+            updateState(signalId, TradeState.BOUGHT_UNPROTECTED,
+                "شراء منفذ لكن صافي الكمية غير صالح: ${safeMessage(e)}")
+            return@synchronized ExecutionResult(
+                signalId,
+                TradeState.BOUGHT_UNPROTECTED,
+                "تم الشراء لكن لا يمكن تحديد الكمية الصافية للحماية. تدخّل يدوياً.",
+                buyOrderId = buyOrderId,
+                executedBaseQty = decimalText(baseFilled)
+            )
+        }
+
+        val avgFill = if (baseFilled.signum() > 0) {
+            quoteSpent.divide(baseFilled, 16, RoundingMode.HALF_UP)
+        } else {
+            BigDecimal.ZERO
+        }
+
+        // Re-read price after market execution: OCO price relationship can change.
+        val postBuyPrice = publicTickerPrice(symbol)
+        val target = request.plan.targetPrice
+        val stop = request.plan.stopTriggerPrice
+        val stopLimit = request.plan.stopLimitPrice
+
+        if (!(target > postBuyPrice && postBuyPrice > stop && stopLimit < stop)) {
+            updateBoughtState(
+                signalId, buyOrderId, netQty, avgFill,
+                TradeState.BOUGHT_UNPROTECTED,
+                "السعر تحرك بعد الشراء وأصبحت شروط OCO غير صالحة."
+            )
+            return@synchronized ExecutionResult(
+                signalId,
+                TradeState.BOUGHT_UNPROTECTED,
+                "تم الشراء لكن تغير السعر وأصبحت مستويات OCO غير صالحة. الصفقة غير محمية؛ تدخّل فوراً.",
+                buyOrderId = buyOrderId,
+                executedBaseQty = decimalText(netQty),
+                averageFillPrice = decimalText(avgFill)
+            )
+        }
+
+        val ocoQty = TradingPreflight.roundDownToStep(netQty, filters.stepSize)
+        if (ocoQty < filters.minQty || ocoQty > filters.maxQty ||
+            ocoQty.multiply(postBuyPrice) < filters.minNotional) {
+            updateBoughtState(
+                signalId, buyOrderId, netQty, avgFill,
+                TradeState.BOUGHT_UNPROTECTED,
+                "صافي الكمية بعد العمولة لا يطابق فلاتر OCO."
+            )
+            return@synchronized ExecutionResult(
+                signalId,
+                TradeState.BOUGHT_UNPROTECTED,
+                "تم الشراء لكن الكمية الصافية لا تطابق فلاتر OCO. الصفقة غير محمية؛ تدخّل فوراً.",
+                buyOrderId = buyOrderId,
+                executedBaseQty = decimalText(netQty),
+                averageFillPrice = decimalText(avgFill)
+            )
+        }
+
+        val ocoParams = listOf(
+            "symbol" to symbol,
+            "side" to "SELL",
+            "quantity" to decimalText(ocoQty),
+            "aboveType" to "LIMIT_MAKER",
+            "abovePrice" to decimalText(target),
+            "belowType" to "STOP_LOSS_LIMIT",
+            "belowStopPrice" to decimalText(stop),
+            "belowPrice" to decimalText(stopLimit),
+            "belowTimeInForce" to "GTC",
+            "listClientOrderId" to clientId("l"),
+            "aboveClientOrderId" to clientId("t"),
+            "belowClientOrderId" to clientId("s"),
+            "newOrderRespType" to "RESULT"
+        )
+
+        val ocoResponse = try {
+            signedPost("/api/v3/orderList/oco", ocoParams, apiKey, secret)
+        } catch (e: Exception) {
+            updateBoughtState(
+                signalId, buyOrderId, netQty, avgFill,
+                TradeState.BOUGHT_UNPROTECTED,
+                "فشل إنشاء OCO: ${safeMessage(e)}"
+            )
+            return@synchronized ExecutionResult(
+                signalId,
+                TradeState.BOUGHT_UNPROTECTED,
+                "تم الشراء لكن Binance لم تؤكد إنشاء OCO. الصفقة غير محمية؛ لا تفترض وجود وقف خسارة.",
+                buyOrderId = buyOrderId,
+                executedBaseQty = decimalText(netQty),
+                averageFillPrice = decimalText(avgFill)
+            )
+        }
+
+        val listId = ocoResponse.optLong("orderListId", -1L)
+        val orderListStatus = ocoResponse.optString("listOrderStatus", "")
+        val orders = ocoResponse.optJSONArray("orders")
+        if (listId < 0L || orders == null || orders.length() != 2 ||
+            orderListStatus != "EXECUTING") {
+            updateBoughtState(
+                signalId, buyOrderId, netQty, avgFill,
+                TradeState.BOUGHT_UNPROTECTED,
+                "استجابة OCO غير مكتملة أو غير مؤكدة: ${ocoResponse}"
+            )
+            return@synchronized ExecutionResult(
+                signalId,
+                TradeState.BOUGHT_UNPROTECTED,
+                "الشراء منفذ لكن لم يتم التحقق من قبول ساقي OCO. الصفقة غير محمية حتى التحقق من Binance.",
+                buyOrderId = buyOrderId,
+                executedBaseQty = decimalText(netQty),
+                averageFillPrice = decimalText(avgFill)
+            )
+        }
+
+        val protectedRecord = readStateObject(signalId)
+            ?: JSONObject().put("signalId", signalId)
+        protectedRecord.put("state", TradeState.PROTECTED.name)
+            .put("buyOrderId", buyOrderId)
+            .put("ocoOrderListId", listId)
+            .put("executedBaseQty", decimalText(netQty))
+            .put("averageFillPrice", decimalText(avgFill))
+            .put("ocoQuantity", decimalText(ocoQty))
+            .put("protectedAt", System.currentTimeMillis())
+        prefs.edit().putString(stateKey(signalId), protectedRecord.toString()).commit()
+
+        ExecutionResult(
+            signalId,
+            TradeState.PROTECTED,
+            "تم الشراء وتم تأكيد إنشاء OCO من Binance.",
+            buyOrderId = buyOrderId,
+            ocoOrderListId = listId.toString(),
+            executedBaseQty = decimalText(netQty),
+            averageFillPrice = decimalText(avgFill)
+        )
+    }
+
+    private data class Filters(
+        val minQty: BigDecimal,
+        val maxQty: BigDecimal,
+        val stepSize: BigDecimal,
+        val tickSize: BigDecimal,
+        val minPrice: BigDecimal,
+        val maxPrice: BigDecimal,
+        val minNotional: BigDecimal
+    )
+
+    private fun parseFilters(info: JSONObject): Filters {
+        val array = info.getJSONArray("filters")
+        var lot: JSONObject? = null
+        var price: JSONObject? = null
+        var marketLot: JSONObject? = null
+        var notional = BigDecimal.ZERO
+
+        for (i in 0 until array.length()) {
+            val f = array.getJSONObject(i)
+            when (f.optString("filterType")) {
+                "LOT_SIZE" -> lot = f
+                "PRICE_FILTER" -> price = f
+                "MARKET_LOT_SIZE" -> marketLot = f
+                "MIN_NOTIONAL" -> if (f.optBoolean("applyToMarket", true)) {
+                    notional = maxOf(notional, decimal(f, "minNotional"))
+                }
+                "NOTIONAL" -> if (f.optBoolean("applyMinToMarket", true)) {
+                    notional = maxOf(notional, decimal(f, "minNotional"))
+                }
+            }
+        }
+
+        val l = lot ?: throw IllegalStateException("LOT_SIZE غير موجود")
+        val p = price ?: throw IllegalStateException("PRICE_FILTER غير موجود")
+        // OCO is a limit-order list; use LOT_SIZE for its sell quantity.
+        // MARKET_LOT_SIZE is retained for diagnostics and not substituted.
+        marketLot?.let { /* market buy uses quoteOrderQty */ }
+
+        return Filters(
+            minQty = decimal(l, "minQty"),
+            maxQty = decimal(l, "maxQty"),
+            stepSize = decimal(l, "stepSize"),
+            tickSize = decimal(p, "tickSize"),
+            minPrice = decimal(p, "minPrice"),
+            maxPrice = decimal(p, "maxPrice"),
+            minNotional = notional
+        )
+    }
+
+    private fun fetchSymbolInfo(symbol: String): JSONObject {
+        val response = publicGet("/api/v3/exchangeInfo?symbol=${enc(symbol)}")
+        val symbols = response.getJSONArray("symbols")
+        require(symbols.length() == 1) { "تعذر العثور على معلومات الزوج" }
+        return symbols.getJSONObject(0)
+    }
+
+    private fun publicTickerPrice(symbol: String): BigDecimal {
+        val json = publicGet("/api/v3/ticker/price?symbol=${enc(symbol)}")
+        return json.getString("price").toBigDecimal()
+    }
+
+    private fun validateLimitPrice(
+        value: BigDecimal,
+        filters: Filters,
+        label: String
+    ) {
+        require(value.signum() > 0) { "$label غير صالح" }
+        require(filters.minPrice.signum() <= 0 || value >= filters.minPrice) {
+            "$label أقل من الحد الأدنى الحالي للزوج"
+        }
+        require(filters.maxPrice.signum() <= 0 || value <= filters.maxPrice) {
+            "$label أعلى من الحد الأقصى الحالي للزوج"
+        }
+        val offset = if (filters.minPrice.signum() > 0) value.subtract(filters.minPrice) else value
+        require(offset.remainder(filters.tickSize).compareTo(BigDecimal.ZERO) == 0) {
+            "$label لا يطابق tickSize الحالي"
+        }
+    }
+
+    private fun findFreeBalance(balances: JSONArray, asset: String): BigDecimal {
+        for (i in 0 until balances.length()) {
+            val item = balances.getJSONObject(i)
+            if (item.optString("asset") == asset) {
+                return item.optString("free", "0").toBigDecimal()
+            }
+        }
+        return BigDecimal.ZERO
+    }
+
+    private fun signedGet(
+        path: String,
+        params: List<Pair<String, String>>,
+        key: String,
+        secret: String
+    ): JSONObject = signedRequest("GET", path, params, key, secret)
+
+    private fun signedPost(
+        path: String,
+        params: List<Pair<String, String>>,
+        key: String,
+        secret: String
+    ): JSONObject = signedRequest("POST", path, params, key, secret)
+
+    private fun signedRequest(
+        method: String,
+        path: String,
+        params: List<Pair<String, String>>,
+        key: String,
+        secret: String
+    ): JSONObject {
+        val all = params + listOf(
+            "recvWindow" to RECV_WINDOW.toString(),
+            "timestamp" to System.currentTimeMillis().toString()
+        )
+        val query = all.joinToString("&") { "${enc(it.first)}=${enc(it.second)}" }
+        val signature = hmacSha256(query, secret)
+        val fullUrl = "$BASE_URL$path?$query&signature=$signature"
+
+        val connection = (URL(fullUrl).openConnection() as HttpURLConnection).apply {
+            requestMethod = method
+            connectTimeout = 10000
+            readTimeout = 10000
+            setRequestProperty("X-MBX-APIKEY", key)
+            setRequestProperty("Accept", "application/json")
+            if (method == "POST") {
+                doOutput = false
+                setRequestProperty("Content-Type", "application/x-www-form-urlencoded")
+            }
+        }
+
+        try {
+            val code = connection.responseCode
+            val stream = if (code in 200..299) connection.inputStream else connection.errorStream
+            val body = stream?.bufferedReader()?.use { it.readText() }.orEmpty()
+
+            // A 5xx or I/O timeout on an order submission can have an unknown
+            // matching-engine outcome. Never automatically retry a BUY.
+            if (code >= 500) {
+                throw UnknownExecutionException("Binance HTTP $code: $body")
+            }
+            if (code !in 200..299) {
+                throw IllegalStateException("Binance HTTP $code: $body")
+            }
+            return JSONObject(body)
+        } catch (e: UnknownExecutionException) {
+            throw e
+        } catch (e: java.io.IOException) {
+            throw UnknownExecutionException("انقطع الاتصال أثناء الطلب؛ حالة تنفيذ الأمر غير معروفة")
+        } finally {
+            connection.disconnect()
+        }
+    }
+
+    private fun publicGet(path: String): JSONObject {
+        val connection = (URL(BASE_URL + path).openConnection() as HttpURLConnection).apply {
+            requestMethod = "GET"
+            connectTimeout = 10000
+            readTimeout = 10000
+        }
+        try {
+            val code = connection.responseCode
+            val stream = if (code in 200..299) connection.inputStream else connection.errorStream
+            val body = stream?.bufferedReader()?.use { it.readText() }.orEmpty()
+            if (code !in 200..299) throw IllegalStateException("Binance HTTP $code: $body")
+            return JSONObject(body)
+        } finally {
+            connection.disconnect()
+        }
+    }
+
+    private fun updateState(signalId: String, state: TradeState, note: String) {
+        val record = readStateObject(signalId) ?: JSONObject().put("signalId", signalId)
+        record.put("state", state.name)
+            .put("note", note)
+            .put("updatedAt", System.currentTimeMillis())
+        prefs.edit().putString(stateKey(signalId), record.toString()).commit()
+    }
+
+    private fun updateBoughtState(
+        signalId: String,
+        buyOrderId: String,
+        netQty: BigDecimal,
+        avgFill: BigDecimal,
+        state: TradeState,
+        note: String
+    ) {
+        val record = readStateObject(signalId) ?: JSONObject().put("signalId", signalId)
+        record.put("state", state.name)
+            .put("buyOrderId", buyOrderId)
+            .put("executedBaseQty", decimalText(netQty))
+            .put("averageFillPrice", decimalText(avgFill))
+            .put("note", note)
+            .put("updatedAt", System.currentTimeMillis())
+        prefs.edit().putString(stateKey(signalId), record.toString()).commit()
+    }
+
+    private fun countReservedPositions(): Int {
+        return prefs.all.entries.count { (key, value) ->
+            if (!key.startsWith(STATE_PREFIX) || value !is String) return@count false
+            val state = try {
+                JSONObject(value).optString("state")
+            } catch (_: Exception) {
+                ""
+            }
+            state in setOf(
+                TradeState.BUY_SUBMITTING.name,
+                TradeState.BUY_UNKNOWN.name,
+                TradeState.BOUGHT_UNPROTECTED.name,
+                TradeState.PROTECTED.name
+            )
+        }
+    }
+
+    private fun readState(signalId: String): TradeState? {
+        val state = readStateObject(signalId)?.optString("state") ?: return null
+        return try { TradeState.valueOf(state) } catch (_: Exception) { null }
+    }
+
+    private fun readStateObject(signalId: String): JSONObject? {
+        val raw = prefs.getString(stateKey(signalId), null) ?: return null
+        return try { JSONObject(raw) } catch (_: Exception) { null }
+    }
+
+    private fun resultFromStored(signalId: String, state: TradeState): ExecutionResult {
+        val record = readStateObject(signalId)
+        return ExecutionResult(
+            signalId = signalId,
+            state = state,
+            message = record?.optString("note")
+                ?.takeIf { it.isNotBlank() }
+                ?: "تم العثور على سجل سابق لهذه الإشارة؛ منعاً لتكرار الشراء لن يعاد إرسال الأمر.",
+            buyOrderId = record?.optString("buyOrderId")?.takeIf { it.isNotBlank() },
+            ocoOrderListId = record?.optString("ocoOrderListId")?.takeIf { it.isNotBlank() },
+            executedBaseQty = record?.optString("executedBaseQty")?.takeIf { it.isNotBlank() },
+            averageFillPrice = record?.optString("averageFillPrice")?.takeIf { it.isNotBlank() }
+        )
+    }
+
+    private fun stateKey(signalId: String) = STATE_PREFIX + signalId
+
+    private fun clientId(prefix: String): String =
+        (prefix + UUID.randomUUID().toString().replace("-", "")).take(32)
+
+    private fun decimal(obj: JSONObject, key: String): BigDecimal =
+        obj.optString(key, "0").toBigDecimalOrNull() ?: BigDecimal.ZERO
+
+    private fun decimalText(value: BigDecimal): String =
+        value.stripTrailingZeros().toPlainString()
+
+    private fun enc(value: String): String =
+        URLEncoder.encode(value, Charsets.UTF_8.name())
+
+    private fun hmacSha256(value: String, secret: String): String {
+        val mac = Mac.getInstance("HmacSHA256")
+        mac.init(SecretKeySpec(secret.toByteArray(Charsets.UTF_8), "HmacSHA256"))
+        return mac.doFinal(value.toByteArray(Charsets.UTF_8))
+            .joinToString("") { "%02x".format(Locale.US, it.toInt() and 0xff) }
+    }
+
+    private fun safeMessage(e: Exception): String =
+        (e.message ?: e.javaClass.simpleName).take(350)
+
+    private class UnknownExecutionException(message: String) : Exception(message)
+}
