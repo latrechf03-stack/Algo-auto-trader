@@ -2,11 +2,14 @@ package com.algo.autotrader
 
 import android.app.Activity
 import android.os.Bundle
+import android.os.Build
 import android.webkit.JavascriptInterface
 import android.webkit.ValueCallback
 import android.webkit.WebChromeClient
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import android.webkit.WebResourceRequest
+import android.webkit.WebSettings
 import android.content.Intent
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
@@ -27,6 +30,9 @@ import org.json.JSONObject
 class MainActivity : Activity() {
 
     private lateinit var web: WebView
+
+    // The only page permitted inside the bridge-enabled WebView.
+    private val trustedPageUrl = "file:///android_asset/index.html"
 
     private val prefs by lazy {
         getSharedPreferences("secure_api", MODE_PRIVATE)
@@ -58,9 +64,33 @@ class MainActivity : Activity() {
             allowContentAccess = false
             allowFileAccessFromFileURLs = false
             allowUniversalAccessFromFileURLs = false
+            javaScriptCanOpenWindowsAutomatically = false
+            mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
+            setSupportMultipleWindows(false)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                safeBrowsingEnabled = true
+            }
         }
 
         web.webViewClient = object : WebViewClient() {
+            // addJavascriptInterface is powerful and is exposed to every frame.
+            // Keep this WebView locked to the single bundled app page.
+            override fun shouldOverrideUrlLoading(
+                view: WebView?,
+                request: WebResourceRequest?
+            ): Boolean {
+                val target = request?.url?.toString() ?: return true
+                return !request.isForMainFrame || target != trustedPageUrl
+            }
+
+            @Suppress("DEPRECATION")
+            override fun shouldOverrideUrlLoading(
+                view: WebView?,
+                url: String?
+            ): Boolean {
+                return url != trustedPageUrl
+            }
+
             override fun onPageFinished(view: WebView?, url: String?) {
                 super.onPageFinished(view, url)
                 // لا نحقن بطاقة أرصدة إضافية؛ الواجهة HTML تحتوي البطاقة الأصلية.
@@ -135,7 +165,7 @@ class MainActivity : Activity() {
         )
 
         setContentView(web)
-        web.loadUrl("file:///android_asset/index.html")
+        web.loadUrl(trustedPageUrl)
     }
 
     override fun onActivityResult(
