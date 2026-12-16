@@ -1,7 +1,10 @@
 package com.algo.autotrader
 
 import android.content.Context
-import com.sun.net.httpserver.HttpServer
+import okhttp3.mockwebserver.Dispatcher
+import okhttp3.mockwebserver.MockResponse
+import okhttp3.mockwebserver.MockWebServer
+import okhttp3.mockwebserver.RecordedRequest
 import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.*
@@ -11,15 +14,12 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
-import java.net.InetSocketAddress
-import java.net.URLDecoder
-import java.nio.charset.StandardCharsets
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
 class BinanceExecutionReconcilerTest {
     private lateinit var context: Context
-    private lateinit var server: HttpServer
+    private lateinit var server: MockWebServer
     private val requests = mutableListOf<Pair<String, String>>()
     private var responseMode = "found"
 
@@ -29,39 +29,42 @@ class BinanceExecutionReconcilerTest {
         context.getSharedPreferences("algo_trade_execution", Context.MODE_PRIVATE)
             .edit().clear().commit()
 
-        server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
-        server.createContext("/") { exchange ->
-            val method = exchange.requestMethod
-            val path = exchange.requestURI.path
-            requests += method to path
-            val query = exchange.requestURI.rawQuery.orEmpty()
-            val decoded = URLDecoder.decode(query, StandardCharsets.UTF_8.name())
-            val bodyAndCode = when {
-                responseMode == "server_error" ->
-                    500 to """{"code":-1000,"msg":"simulated server error"}"""
-                responseMode == "not_found" ->
-                    400 to """{"code":-2013,"msg":"Order does not exist"}"""
-                path == "/api/v3/order" ->
-                    200 to """{"symbol":"BTCUSDT","orderId":12345,"status":"FILLED"}"""
-                path == "/api/v3/orderList" ->
-                    200 to """{"orderListId":67890,"listOrderStatus":"EXECUTING"}"""
-                else -> 404 to """{"code":-1,"msg":"unexpected path"}"""
+        server = MockWebServer()
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                val method = request.method.orEmpty()
+                val path = request.requestUrl?.encodedPath.orEmpty()
+                val query = request.requestUrl?.encodedQuery.orEmpty()
+                synchronized(requests) { requests += method to path }
+
+                // Verify that the reconciler sends signed GET queries, without storing credentials.
+                assertTrue("signed timestamp missing", query.contains("timestamp="))
+                assertTrue("signature missing", query.contains("signature="))
+                assertEquals("GET", method)
+
+                val (code, body) = when {
+                    responseMode == "server_error" ->
+                        500 to """{"code":-1000,"msg":"simulated server error"}"""
+                    responseMode == "not_found" ->
+                        400 to """{"code":-2013,"msg":"Order does not exist"}"""
+                    path == "/api/v3/order" ->
+                        200 to """{"symbol":"BTCUSDT","orderId":12345,"status":"FILLED"}"""
+                    path == "/api/v3/orderList" ->
+                        200 to """{"orderListId":67890,"listOrderStatus":"EXECUTING"}"""
+                    else -> 404 to """{"code":-1,"msg":"unexpected path"}"""
+                }
+                return MockResponse()
+                    .setResponseCode(code)
+                    .setHeader("Content-Type", "application/json")
+                    .setBody(body)
             }
-            // Record the exact request shape without retaining any credential material.
-            assertTrue("signed timestamp missing", decoded.contains("timestamp="))
-            assertTrue("signature missing", decoded.contains("signature="))
-            assertEquals("GET", method)
-            val bytes = bodyAndCode.second.toByteArray(StandardCharsets.UTF_8)
-            exchange.responseHeaders.add("Content-Type", "application/json")
-            exchange.sendResponseHeaders(bodyAndCode.first, bytes.size.toLong())
-            exchange.responseBody.use { it.write(bytes) }
         }
         server.start()
     }
 
     @After
     fun tearDown() {
-        server.stop(0)
+        server.shutdown()
         context.getSharedPreferences("algo_trade_execution", Context.MODE_PRIVATE)
             .edit().clear().commit()
     }
@@ -145,7 +148,7 @@ class BinanceExecutionReconcilerTest {
 
     private fun reconciler() = BinanceExecutionReconciler(
         context,
-        "http://127.0.0.1:${server.address.port}"
+        server.url("/").toString().removeSuffix("/")
     )
 
     private fun seed(key: String, json: String) {
