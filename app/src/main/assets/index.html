@@ -1,3 +1,4 @@
+
 <!DOCTYPE html>
 <html lang="ar" dir="rtl">
 <head>
@@ -36,12 +37,10 @@ input,button{font:inherit;color:var(--text);background:#0a1220;border:1px solid 
   <div class="stat"><strong id="scanPhase">متوقف</strong><span>مرحلة الدورة</span></div>
  </div>
  <div class="statusbox" style="margin-top:9px"><b style="color:#edf3ff">الحالات النشطة: 3 و4 و5 فقط</b><br>فلتر النسبة: 0%–80% · الشمعة السابقة حمراء والحالية خضراء.</div>
- <div class="statusbox" id="loadmsg" style="margin-top:9px">جاهز. اضغط START لالتحقق من أزواج CSV المحددة.</div>
+ <div class="statusbox" id="loadmsg" style="margin-top:9px">جاهز. اضغط START للتحقق من أزواج CSV المحددة.</div>
  <div class="statusbox" id="signalResults" style="margin-top:10px">لا توجد إشارات بعد.</div>
  <div class="note">تظهر أسماء العملات فقط. منطق اكتشاف الحالات محفوظ كما في النسخة الحالية.</div>
 </section>
-
-
 
 <section class="card">
  <div class="head"><b>قائمة أزواج التداول من CSV</b><span class="badge">الأزواج المحددة فقط</span></div>
@@ -81,7 +80,7 @@ input,button{font:inherit;color:var(--text);background:#0a1220;border:1px solid 
   <div class="stat"><strong>10%</strong><span>ميزانية الصفقة من رأس المال</span></div>
   <div class="stat"><strong>120%</strong><span>الهدف من R</span></div>
   <div class="stat"><strong>130%</strong><span>الوقف من R</span></div>
-  <div class="stat"><strong>0.20%</strong><span>هامش OCO الافتراضي</span></div>
+  <div class="stat"><strong id="riskGapValue">0.20%</strong><span>هامش OCO الحالي</span></div>
  </div>
  <div class="statusbox" style="margin-top:9px">
   <b style="color:#edf3ff">تعريف المخاطرة المعتمد</b><br>
@@ -96,7 +95,7 @@ input,button{font:inherit;color:var(--text);background:#0a1220;border:1px solid 
 <section class="card">
  <div class="head"><b>إعدادات OCO</b><span class="muted">تُحفظ محلياً</span></div>
  <label for="gap">هامش Stop Limit (%)</label><input id="gap" type="number" min="0.01" max="5" step="0.01" value="0.20" inputmode="decimal">
- <div class="note">القيمة الافتراضية 0.20%، وتُطبّق على سعر Stop Limit أسفل سعر التفعيل.</div>
+ <div class="note" id="gapNote">القيمة الافتراضية 0.20%، وتُطبّق على سعر Stop Limit أسفل سعر التفعيل.</div>
 </section>
 
 <section class="card">
@@ -132,69 +131,151 @@ input,button{font:inherit;color:var(--text);background:#0a1220;border:1px solid 
 const $=id=>document.getElementById(id);
 const STORAGE={gap:'algo_auto_oco_gap_v1'};
 let symbols=[];
-function setConnection(ok,text){$('dot').className=ok?'dot on':'dot';$('connection').textContent=text;}
+
+function setConnection(ok,text){
+ $('dot').className=ok?'dot on':'dot';
+ $('connection').textContent=text;
+}
+
 function updateCapitalAllocation(totalText){
  const total=Number(String(totalText).replace(/,/g,''));
  window.totalCapitalUsdt=Number.isFinite(total)&&total>0?total:null;
- if(!Number.isFinite(total)||total<0){$('perTradeCapital').textContent='--';return;}
+ if(!Number.isFinite(total)||total<0){
+  $('perTradeCapital').textContent='--';
+  return;
+ }
  $('perTradeCapital').textContent=(total*.10).toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:8});
 }
 window.updateCapitalAllocation=updateCapitalAllocation;
-function escapeHTML(v){return String(v).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
-const gapNote=$('gap').parentElement.querySelector('.note');
+
+function escapeHTML(v){
+ return String(v).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+}
+
+const gapNote=$('gapNote');
+
 function readStopLimitGapPercent(){
  const raw=String($('gap').value).trim().replace(',','.');
  const n=Number(raw);
  return Number.isFinite(n)&&n>=0.01&&n<=5?n:0.20;
 }
+
+/* تحديث قيمة الهامش في جميع أجزاء الواجهة */
 function updateStopLimitGapDisplay(persist=false,normalize=false){
  const raw=String($('gap').value).trim().replace(',','.');
  let n=Number(raw);
- if(!Number.isFinite(n)||raw==='') {
-  if(gapNote) gapNote.textContent='أدخل هامشاً بين 0.01% و5%. القيمة المستخدمة مؤقتاً 0.20%.';
+
+ if(!Number.isFinite(n)||raw===''){
+  $('riskGapValue').textContent='0.20%';
+  if(gapNote)gapNote.textContent='أدخل هامشاً بين 0.01% و5%. القيمة المستخدمة مؤقتاً 0.20%.';
   return;
  }
+
  if(normalize){
   n=Math.max(0.01,Math.min(5,n));
   $('gap').value=n.toFixed(2);
  }
+
  const valid=n>=0.01&&n<=5;
- if(gapNote) gapNote.textContent=valid
-  ? `الهامش الحالي: ${n.toFixed(2)}%، ويُطبّق على سعر Stop Limit أسفل سعر التفعيل.`
-  : 'الهامش يجب أن يكون بين 0.01% و5%.';
- if(persist&&valid) localStorage.setItem(STORAGE.gap,n.toFixed(2));
+ const effective=valid?n:0.20;
+
+ $('riskGapValue').textContent=effective.toFixed(2)+'%';
+
+ if(gapNote){
+  gapNote.textContent=valid
+   ? `الهامش الحالي: ${n.toFixed(2)}%، ويُطبّق على سعر Stop Limit أسفل سعر التفعيل.`
+   : 'الهامش يجب أن يكون بين 0.01% و5%. القيمة المستخدمة مؤقتاً 0.20%.';
+ }
+
+ if(persist&&valid){
+  try{
+   localStorage.setItem(STORAGE.gap,n.toFixed(2));
+  }catch(e){
+   console.warn('تعذر حفظ هامش OCO محلياً:',e);
+  }
+ }
 }
-$('gap').value=localStorage.getItem(STORAGE.gap)||'0.20';
+
+/* استعادة القيمة المحفوظة */
+try{
+ const savedGap=localStorage.getItem(STORAGE.gap);
+ $('gap').value=savedGap||'0.20';
+}catch(e){
+ $('gap').value='0.20';
+}
 updateStopLimitGapDisplay(false,true);
-$('gap').addEventListener('input',()=>updateStopLimitGapDisplay(true,false));
-$('gap').addEventListener('change',()=>updateStopLimitGapDisplay(true,true));
-$('gap').addEventListener('blur',()=>updateStopLimitGapDisplay(true,true));
+
+/* التحديث الفوري عند الكتابة */
+$('gap').addEventListener('input',()=>{
+ updateStopLimitGapDisplay(true,false);
+});
+
+/* التثبيت والحفظ عند انتهاء التعديل */
+$('gap').addEventListener('change',()=>{
+ updateStopLimitGapDisplay(true,true);
+});
+
+$('gap').addEventListener('blur',()=>{
+ updateStopLimitGapDisplay(true,true);
+});
+
 $('refreshBalance').addEventListener('click',()=>{
- if(window.AlgoNative&&typeof window.AlgoNative.refreshUsdtBalance==='function'){$('balanceStatus').textContent='جارٍ تحديث الأرصدة...';window.AlgoNative.refreshUsdtBalance();}
- else $('balanceStatus').textContent='قراءة الرصيد متاحة من تطبيق Android الأصلي فقط.';
+ if(window.AlgoNative&&typeof window.AlgoNative.refreshUsdtBalance==='function'){
+  $('balanceStatus').textContent='جارٍ تحديث الأرصدة...';
+  window.AlgoNative.refreshUsdtBalance();
+ }else{
+  $('balanceStatus').textContent='قراءة الرصيد متاحة من تطبيق Android الأصلي فقط.';
+ }
 });
+
 $('saveKeys').addEventListener('click',()=>{
- const key=$('apiKey').value.trim(),secret=$('secretKey').value.trim();if(!key||!secret){$('apiStatus').textContent='أدخل المفتاحين أولاً';return;}
- if(window.AlgoNative&&typeof window.AlgoNative.saveApiKeys==='function'){const ok=window.AlgoNative.saveApiKeys(key,secret);$('apiStatus').textContent=ok?'تم حفظ المفاتيح عبر Android':'تعذر حفظ المفاتيح';if(ok){$('apiKey').value='';$('secretKey').value='';}}
- else $('apiStatus').textContent='الحفظ الأصلي غير متاح في هذا التشغيل.';
+ const key=$('apiKey').value.trim(),secret=$('secretKey').value.trim();
+ if(!key||!secret){
+  $('apiStatus').textContent='أدخل المفتاحين أولاً';
+  return;
+ }
+ if(window.AlgoNative&&typeof window.AlgoNative.saveApiKeys==='function'){
+  const ok=window.AlgoNative.saveApiKeys(key,secret);
+  $('apiStatus').textContent=ok?'تم حفظ المفاتيح عبر Android':'تعذر حفظ المفاتيح';
+  if(ok){
+   $('apiKey').value='';
+   $('secretKey').value='';
+  }
+ }else{
+  $('apiStatus').textContent='الحفظ الأصلي غير متاح في هذا التشغيل.';
+ }
 });
+
 $('testKeys').addEventListener('click',()=>{
- if(window.AlgoNative&&typeof window.AlgoNative.testBinanceConnection==='function'){$('apiStatus').textContent='جارٍ اختبار الاتصال...';window.AlgoNative.testBinanceConnection();}
- else $('apiStatus').textContent='اختبار الاتصال يحتاج تطبيق Android الأصلي.';
+ if(window.AlgoNative&&typeof window.AlgoNative.testBinanceConnection==='function'){
+  $('apiStatus').textContent='جارٍ اختبار الاتصال...';
+  window.AlgoNative.testBinanceConnection();
+ }else{
+  $('apiStatus').textContent='اختبار الاتصال يحتاج تطبيق Android الأصلي.';
+ }
 });
+
 $('inspectReconciliation').addEventListener('click',()=>{
  if(!window.ReconciliationNative||typeof window.ReconciliationNative.inspectExecutionReconciliation!=='function'){
-  $('reconciliationStatus').textContent='جسر المصالحة غير متاح. تحقق من تحديث MainActivity.';return;
+  $('reconciliationStatus').textContent='جسر المصالحة غير متاح. تحقق من تحديث MainActivity.';
+  return;
  }
  $('inspectReconciliation').disabled=true;
  $('reconciliationStatus').textContent='جارٍ الاستعلام عن السجلات المحفوظة لدى Binance...';
  const accepted=window.ReconciliationNative.inspectExecutionReconciliation();
- if(!accepted){$('inspectReconciliation').disabled=false;$('reconciliationStatus').textContent='تعذر بدء الفحص.';}
+ if(!accepted){
+  $('inspectReconciliation').disabled=false;
+  $('reconciliationStatus').textContent='تعذر بدء الفحص.';
+ }
 });
+
 window.onExecutionReconciliationResult=function(result){
  $('inspectReconciliation').disabled=false;
- if(!result||!result.ok){$('reconciliationStatus').textContent='فشل الفحص: '+(result?.message||'خطأ غير معروف');return;}
- const lines=[result.message||'اكتمل الفحص.', 'عدد السجلات: '+(result.count||0)];
+ if(!result||!result.ok){
+  $('reconciliationStatus').textContent='فشل الفحص: '+(result?.message||'خطأ غير معروف');
+  return;
+ }
+ const lines=[result.message||'اكتمل الفحص.','عدد السجلات: '+(result.count||0)];
  (result.items||[]).forEach((item,index)=>{
   lines.push('',(index+1)+'. '+(item.symbol||'رمز غير معروف')+' — '+item.remoteKind,
    'الحالة المحلية: '+item.localState,
@@ -203,19 +284,42 @@ window.onExecutionReconciliationResult=function(result){
  });
  $('reconciliationStatus').textContent=lines.join('\n');
 };
-updateCapitalAllocation('--');setConnection(false,'غير متصل');
 
-// ماسح 4H لجميع أزواج Binance Spot USDT مع تنفيذ الأوامر عبر الجسر الأصلي الآمن.
-const TIMEFRAMES={'1h':{ms:3600000,label:'ساعة واحدة',short:'1H'},'2h':{ms:7200000,label:'ساعتان',short:'2H'},'4h':{ms:14400000,label:'4 ساعات',short:'4H'}};
+updateCapitalAllocation('--');
+setConnection(false,'غير متصل');
+
+/* محرك الاستراتيجية */
+const TIMEFRAMES={
+ '1h':{ms:3600000,label:'ساعة واحدة',short:'1H'},
+ '2h':{ms:7200000,label:'ساعتان',short:'2H'},
+ '4h':{ms:14400000,label:'4 ساعات',short:'4H'}
+};
+
 const timeframeSelect=$('timeframeSelect');
 let selectedTimeframe='4h';
+
 if(!TIMEFRAMES[selectedTimeframe])selectedTimeframe='4h';
 timeframeSelect.value=selectedTimeframe;
-const ENGINE={intervalMs:TIMEFRAMES[selectedTimeframe].ms,limit:240,concurrency:8,scanLeadMs:60000,verifyLeadMs:15000};
+
+const ENGINE={
+ intervalMs:TIMEFRAMES[selectedTimeframe].ms,
+ limit:240,
+ concurrency:8,
+ scanLeadMs:60000,
+ verifyLeadMs:15000
+};
+
 function timeframeLabel(){return TIMEFRAMES[selectedTimeframe].label;}
 function timeframeShort(){return TIMEFRAMES[selectedTimeframe].short;}
-function updateTimeframeLabels(){const short=timeframeShort(),label=timeframeLabel();$('monitorBadge').textContent=short+' · تداول Spot';$('countdownLabel').textContent='الوقت حتى إغلاق '+short;$('scanTimingNote').textContent=`المسح قبل إغلاق شمعة ${label} بـ60 ثانية، والتحقق النهائي قبل الإغلاق بـ15 ثانية. يتم فحص أزواج CSV النشطة فقط.`;}
+
+function updateTimeframeLabels(){
+ const short=timeframeShort(),label=timeframeLabel();
+ $('monitorBadge').textContent=short+' · تداول Spot';
+ $('countdownLabel').textContent='الوقت حتى إغلاق '+short;
+ $('scanTimingNote').textContent=`المسح قبل إغلاق شمعة ${label} بـ60 ثانية، والتحقق النهائي قبل الإغلاق بـ15 ثانية. يتم فحص أزواج CSV النشطة فقط.`;
+}
 updateTimeframeLabels();
+
 timeframeSelect.addEventListener('change',()=>{
  if(engineRunning)return;
  selectedTimeframe=TIMEFRAMES[timeframeSelect.value]?timeframeSelect.value:'4h';
@@ -223,20 +327,42 @@ timeframeSelect.addEventListener('change',()=>{
  updateTimeframeLabels();
  engineLog('تم اختيار فريم '+timeframeLabel()+'.');
 });
-function labelForLog(){return timeframeLabel()+' ('+timeframeShort()+')';}
+
+function labelForLog(){
+ return timeframeLabel()+' ('+timeframeShort()+')';
+}
+
 let engineRunning=false,scheduler=null,serverOffset=0,clockSyncAt=0,tickBusy=false;
 let cycleState={key:null,scanDone:false,verifyDone:false,eligible:[]},lastConfirmed=[];
-function engineLog(message){const stamp=new Date().toLocaleTimeString('ar-TN');$('log').textContent=`[${stamp}] ${message}\n`+$('log').textContent;}
+
+function engineLog(message){
+ const stamp=new Date().toLocaleTimeString('ar-TN');
+ $('log').textContent=`[${stamp}] ${message}\n`+$('log').textContent;
+}
+
 function setPhase(v){$('scanPhase').textContent=v;}
-function esc(v){return String(v).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
+
+function esc(v){
+ return String(v).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+}
+
 async function publicJSON(path){
- let last;for(const host of ['https://api.binance.com','https://api1.binance.com','https://api2.binance.com']){
-  try{const res=await fetch(host+path,{cache:'no-store'});if(!res.ok)throw Error('HTTP '+res.status);return await res.json();}catch(e){last=e;}
- }throw last||Error('Binance API unavailable');
+ let last;
+ for(const host of ['https://api.binance.com','https://api1.binance.com','https://api2.binance.com']){
+  try{
+   const res=await fetch(host+path,{cache:'no-store'});
+   if(!res.ok)throw Error('HTTP '+res.status);
+   return await res.json();
+  }catch(e){
+   last=e;
+  }
+ }
+ throw last||Error('Binance API unavailable');
 }
 
 let csvRequestedSymbols=[];
 let csvFileLoaded=false;
+
 function parseCsvPairs(text){
  const normalized=String(text||'').replace(/^\uFEFF/,'').toUpperCase();
  const tokens=normalized.split(/[\r\n,;\t|]+/).map(x=>x.trim().replace(/^["']|["']$/g,'')).filter(Boolean);
@@ -247,25 +373,37 @@ function parseCsvPairs(text){
  }
  return [...new Set(found)];
 }
+
 $('csvPairs').addEventListener('change',async event=>{
- const file=event.target.files&&event.target.files[0];if(!file)return;
+ const file=event.target.files&&event.target.files[0];
+ if(!file)return;
  try{
   const pairs=parseCsvPairs(await file.text());
   if(!pairs.length)throw Error('لم يتم العثور على أزواج USDT صالحة داخل CSV.');
-  csvRequestedSymbols=pairs;csvFileLoaded=true;
-  $('csvPairCount').textContent=String(pairs.length);$('csvStatus').textContent='تم تحميل الملف';
+  csvRequestedSymbols=pairs;
+  csvFileLoaded=true;
+  $('csvPairCount').textContent=String(pairs.length);
+  $('csvStatus').textContent='تم تحميل الملف';
   $('csvPreview').textContent=pairs.join(' · ');
-  if(engineRunning){stopEngine();$('engineStatus').textContent='تم تحديث قائمة CSV. اضغط START لإعادة التشغيل.';}
+  if(engineRunning){
+   stopEngine();
+   $('engineStatus').textContent='تم تحديث قائمة CSV. اضغط START لإعادة التشغيل.';
+  }
   engineLog('تم استيراد '+pairs.length+' زوجاً من CSV. التداول مقتصر عليها فقط.');
  }catch(error){
-  csvRequestedSymbols=[];csvFileLoaded=false;$('csvPairCount').textContent='0';
-  $('csvStatus').textContent='ملف غير صالح';$('csvPreview').textContent=error.message;
+  csvRequestedSymbols=[];
+  csvFileLoaded=false;
+  $('csvPairCount').textContent='0';
+  $('csvStatus').textContent='ملف غير صالح';
+  $('csvPreview').textContent=error.message;
  }
 });
 
 async function loadAllSpotUsdtSymbols(){
- $('listStatus').textContent='جارٍ تحميل الأزواج من Binance...';$('coinPreview').textContent='جارٍ قراءة exchangeInfo...';
- const info=await publicJSON('/api/v3/exchangeInfo');const rows=Array.isArray(info.symbols)?info.symbols:[];
+ $('listStatus').textContent='جارٍ تحميل الأزواج من Binance...';
+ $('coinPreview').textContent='جارٍ قراءة exchangeInfo...';
+ const info=await publicJSON('/api/v3/exchangeInfo');
+ const rows=Array.isArray(info.symbols)?info.symbols:[];
  const activeSymbols=new Set(rows.filter(x=>x&&x.status==='TRADING'&&x.quoteAsset==='USDT'&&x.isSpotTradingAllowed===true)
   .map(x=>String(x.symbol||'')).filter(x=>/^[\p{L}\p{N}]{1,24}USDT$/u.test(x)));
  if(!csvFileLoaded||!csvRequestedSymbols.length)throw Error('يجب رفع ملف CSV أولاً. لا يتم التداول على أزواج تلقائية.');
@@ -274,52 +412,114 @@ async function loadAllSpotUsdtSymbols(){
  if(!symbols.length)throw Error('لا يوجد أي زوج في CSV متاح حالياً على Binance Spot USDT.');
  $('csvPairCount').textContent=String(symbols.length);
  $('csvStatus').textContent=invalid.length?'استُبعد '+invalid.length+' غير نشط':'جاهز';
- $('csvPreview').textContent=symbols.join(' · ')+(invalid.length?'\\nالأزواج المستبعدة: '+invalid.join(' · '):'');
- $('coinCount').textContent=String(symbols.length);$('listStatus').textContent=symbols.length+' زوجاً نشطاً';
- $('coinPreview').textContent=symbols.slice(0,90).join(' · ')+(symbols.length>90?' · ...':'');engineLog('تم تحميل '+symbols.length+' زوج Spot USDT من Binance.');
+ $('csvPreview').textContent=symbols.join(' · ')+(invalid.length?'\nالأزواج المستبعدة: '+invalid.join(' · '):'');
+ $('coinCount').textContent=String(symbols.length);
+ $('listStatus').textContent=symbols.length+' زوجاً نشطاً';
+ $('coinPreview').textContent=symbols.slice(0,90).join(' · ')+(symbols.length>90?' · ...':'');
+ engineLog('تم تحميل '+symbols.length+' زوج Spot USDT من Binance.');
 }
-async function syncServerClock(){const t=await publicJSON('/api/v3/time');serverOffset=Number(t.serverTime)-Date.now();clockSyncAt=Date.now();return Number(t.serverTime);}
+
+async function syncServerClock(){
+ const t=await publicJSON('/api/v3/time');
+ serverOffset=Number(t.serverTime)-Date.now();
+ clockSyncAt=Date.now();
+ return Number(t.serverTime);
+}
+
 function serverNow(){return Date.now()+serverOffset;}
-function nextCycle(ms){const close=(Math.floor(ms/ENGINE.intervalMs)+1)*ENGINE.intervalMs;return{close,key:String(close)};}
+
+function nextCycle(ms){
+ const close=(Math.floor(ms/ENGINE.intervalMs)+1)*ENGINE.intervalMs;
+ return{close,key:String(close)};
+}
+
 function rsiSeries(closes,n=14){
- const out=Array(closes.length).fill(null);if(closes.length<=n)return out;let gain=0,loss=0;
- for(let i=1;i<=n;i++){const d=closes[i]-closes[i-1];gain+=Math.max(d,0);loss+=Math.max(-d,0);}
- gain/=n;loss/=n;out[n]=loss===0?100:100-100/(1+gain/loss);
- for(let i=n+1;i<closes.length;i++){const d=closes[i]-closes[i-1];gain=(gain*(n-1)+Math.max(d,0))/n;loss=(loss*(n-1)+Math.max(-d,0))/n;out[i]=loss===0?100:100-100/(1+gain/loss);}
+ const out=Array(closes.length).fill(null);
+ if(closes.length<=n)return out;
+ let gain=0,loss=0;
+ for(let i=1;i<=n;i++){
+  const d=closes[i]-closes[i-1];
+  gain+=Math.max(d,0);
+  loss+=Math.max(-d,0);
+ }
+ gain/=n;
+ loss/=n;
+ out[n]=loss===0?100:100-100/(1+gain/loss);
+ for(let i=n+1;i<closes.length;i++){
+  const d=closes[i]-closes[i-1];
+  gain=(gain*(n-1)+Math.max(d,0))/n;
+  loss=(loss*(n-1)+Math.max(-d,0))/n;
+  out[i]=loss===0?100:100-100/(1+gain/loss);
+ }
  return out;
 }
+
 function smaSeries(arr,n){
  const out=Array(arr.length).fill(null);
- for(let i=n-1;i<arr.length;i++){const a=arr.slice(i-n+1,i+1);if(a.every(v=>v!==null&&Number.isFinite(v)))out[i]=a.reduce((x,y)=>x+y,0)/n;}
+ for(let i=n-1;i<arr.length;i++){
+  const a=arr.slice(i-n+1,i+1);
+  if(a.every(v=>v!==null&&Number.isFinite(v)))out[i]=a.reduce((x,y)=>x+y,0)/n;
+ }
  return out;
 }
+
 function calcStoch(candles){
- const r=rsiSeries(candles.map(x=>x.c)),raw=Array(r.length).fill(null);
- for(let i=27;i<r.length;i++){const w=r.slice(i-13,i+1);if(w.some(v=>v===null||!Number.isFinite(v)))continue;const lo=Math.min(...w),hi=Math.max(...w);raw[i]=hi===lo?0:(r[i]-lo)/(hi-lo)*100;}
- const k=smaSeries(raw,3);return{k,d:smaSeries(k,3)};
+ const r=rsiSeries(candles.map(x=>x.c));
+ const raw=Array(r.length).fill(null);
+ for(let i=27;i<r.length;i++){
+  const w=r.slice(i-13,i+1);
+  if(w.some(v=>v===null||!Number.isFinite(v)))continue;
+  const lo=Math.min(...w),hi=Math.max(...w);
+  raw[i]=hi===lo?0:(r[i]-lo)/(hi-lo)*100;
+ }
+ const k=smaSeries(raw,3);
+ return{k,d:smaSeries(k,3)};
 }
-function positiveCrossAt(k,d,i){return i>0&&[k[i-1],d[i-1],k[i],d[i]].every(Number.isFinite)&&k[i-1]<=d[i-1]&&k[i]>d[i];}
-function negativeCrossAt(k,d,i){return i>0&&[k[i-1],d[i-1],k[i],d[i]].every(Number.isFinite)&&k[i-1]>=d[i-1]&&k[i]<d[i];}
-function low5(candles,i){if(i<2||i+2>=candles.length)return Infinity;let v=Infinity;for(let j=i-2;j<=i+2;j++)v=Math.min(v,candles[j].l);return v;}
+
+function positiveCrossAt(k,d,i){
+ return i>0&&[k[i-1],d[i-1],k[i],d[i]].every(Number.isFinite)&&k[i-1]<=d[i-1]&&k[i]>d[i];
+}
+
+function negativeCrossAt(k,d,i){
+ return i>0&&[k[i-1],d[i-1],k[i],d[i]].every(Number.isFinite)&&k[i-1]>=d[i-1]&&k[i]<d[i];
+}
+
+function low5(candles,i){
+ if(i<2||i+2>=candles.length)return Infinity;
+ let v=Infinity;
+ for(let j=i-2;j<=i+2;j++)v=Math.min(v,candles[j].l);
+ return v;
+}
+
 function detectLiveSignals(candles,serverMs){
- const n=candles.length-1;if(n<40)return[];
+ const n=candles.length-1;
+ if(n<40)return[];
  const{k,d}=calcStoch(candles);
  if(!positiveCrossAt(k,d,n)||candles[n].closeTime<=serverMs)return[];
- const finalK=k[n];if(!Number.isFinite(finalK)||finalK<0||finalK>100)return[];
+ const finalK=k[n];
+ if(!Number.isFinite(finalK)||finalK<0||finalK>100)return[];
  if(candles[n-1].c>=candles[n-1].o||candles[n].c<=candles[n].o)return[];
- let bearish=-1;for(let i=n-1;i>=2;i--)if(negativeCrossAt(k,d,i)){bearish=i;break;}
+ let bearish=-1;
+ for(let i=n-1;i>=2;i--)if(negativeCrossAt(k,d,i)){bearish=i;break;}
  if(bearish<1||bearish+1>=candles.length)return[];
  const positiveLow=Math.min(candles[n-2].l,candles[n-1].l,candles[n].l);
  const bearishHigh=Math.max(candles[bearish-1].h,candles[bearish].h,candles[bearish+1].h);
- const range=bearishHigh-positiveLow;if(!(range>0))return[];
- const pct=(candles[n].c-positiveLow)/range*100;if(!(pct>=0&&pct<=80))return[];
+ const range=bearishHigh-positiveLow;
+ if(!(range>0))return[];
+ const pct=(candles[n].c-positiveLow)/range*100;
+ if(!(pct>=0&&pct<=80))return[];
  const historical=[];
  for(let i=Math.max(2,n-180);i<n;i++)if(i+2<n&&positiveCrossAt(k,d,i))historical.push({i,K:k[i],low:low5(candles,i)});
- const minSinceSecond=i=>{let v=Infinity;for(let j=i;j<=n;j++)v=Math.min(v,candles[j].l);return v;};
+ const minSinceSecond=i=>{
+  let v=Infinity;
+  for(let j=i;j<=n;j++)v=Math.min(v,candles[j].l);
+  return v;
+ };
  const hits=[];
  // الإبقاء على منطق الحالات 3 و4 و5 كما في النسخة المعتمدة.
  for(const mids of [2,3,4]){
-  const base=historical.length-mids-2;if(base<0)continue;
+  const base=historical.length-mids-2;
+  if(base<0)continue;
   const first=historical[base],second=historical[base+1],intermediate=historical.slice(base+2);
   if(!(second.K>first.K&&second.low<first.low))continue;
   if(!intermediate.every(x=>x.K>=0&&x.K<=100&&x.low>second.low))continue;
@@ -330,99 +530,250 @@ function detectLiveSignals(candles,serverMs){
  }
  return hits;
 }
+
 async function fetchCandles(symbol){
  const raw=await publicJSON(`/api/v3/klines?symbol=${encodeURIComponent(symbol)}&interval=${selectedTimeframe}&limit=${ENGINE.limit}`);
  return raw.map(x=>({openTime:Number(x[0]),o:Number(x[1]),h:Number(x[2]),l:Number(x[3]),c:Number(x[4]),closeTime:Number(x[6])}));
 }
+
 async function mapLimit(items,limit,fn,deadline=Infinity){
  let index=0,done=0;
  const workers=Array.from({length:Math.min(limit,items.length)},async()=>{
   while(index<items.length&&engineRunning&&serverNow()<deadline){
-   const i=index++;try{await fn(items[i],i);}catch(e){items[i].error=e.message||String(e);}
-   done++;if(done%10===0)$('loadmsg').textContent=`معالجة ${done} من ${items.length} — ${timeframeShort()}`;
+   const i=index++;
+   try{
+    await fn(items[i],i);
+   }catch(e){
+    items[i].error=e.message||String(e);
+   }
+   done++;
+   if(done%10===0)$('loadmsg').textContent=`معالجة ${done} من ${items.length} — ${timeframeShort()}`;
   }
- });await Promise.all(workers);return done;
+ });
+ await Promise.all(workers);
+ return done;
 }
+
 function renderSignalList(items){
- if(!items.length){$('signalResults').textContent='لا توجد إشارات اجتازت التحقق النهائي في هذه الدورة.';return;}
+ if(!items.length){
+  $('signalResults').textContent='لا توجد إشارات اجتازت التحقق النهائي في هذه الدورة.';
+  return;
+ }
  const unique=[...new Map(items.map(x=>[x.symbol,x])).values()];
  $('signalResults').innerHTML=unique.map(x=>`<div style="padding:8px 2px;border-bottom:1px solid #233148;direction:ltr;text-align:left"><b>${esc(x.symbol)}</b> <span style="color:#20c997">CASE ${x.case}</span></div>`).join('');
 }
+
 window.onLiveTradingResult=function(result){
- if(!result)return;if(result.type==='setting'){$('liveModeBadge').textContent=result.enabled?'مفعّل':'معطّل';$('liveStatus').textContent=result.message||'';return;}const lines=[(result.symbol||'')+' — '+(result.state||''),result.message||'',result.buyOrderId?'BUY order: '+result.buyOrderId:'',result.ocoOrderListId?'OCO list: '+result.ocoOrderListId:'',result.executedBaseQty?'Net quantity: '+result.executedBaseQty:'',result.averageFillPrice?'Average fill: '+result.averageFillPrice:'',result.quoteBudgetUsdt?'Budget: '+result.quoteBudgetUsdt+' USDT':''].filter(Boolean);
+ if(!result)return;
+ if(result.type==='setting'){
+  $('liveModeBadge').textContent=result.enabled?'مفعّل':'معطّل';
+  $('liveStatus').textContent=result.message||'';
+  return;
+ }
+ const lines=[
+  (result.symbol||'')+' — '+(result.state||''),
+  result.message||'',
+  result.buyOrderId?'BUY order: '+result.buyOrderId:'',
+  result.ocoOrderListId?'OCO list: '+result.ocoOrderListId:'',
+  result.executedBaseQty?'Net quantity: '+result.executedBaseQty:'',
+  result.averageFillPrice?'Average fill: '+result.averageFillPrice:'',
+  result.quoteBudgetUsdt?'Budget: '+result.quoteBudgetUsdt+' USDT':''
+ ].filter(Boolean);
  $('executionResults').textContent=lines.join('\n')+'\n\n'+$('executionResults').textContent;
  const risky=['BUY_UNKNOWN','OCO_UNKNOWN','BOUGHT_UNPROTECTED','MANUAL_REVIEW'];
- if(risky.includes(result.state)){$('liveStatus').textContent='تحذير تنفيذ يتطلب مراجعة فورية: '+result.state+' — '+result.message;$('liveStatus').style.color='#ff9bad';}
- else if(result.state==='PROTECTED'){$('liveStatus').textContent='تم الشراء وتأكيد أمر OCO: '+result.symbol;$('liveStatus').style.color='#20c997';}
- else{$('liveStatus').textContent=result.message||'لم يتم تنفيذ الصفقة.';$('liveStatus').style.color='';}
+ if(risky.includes(result.state)){
+  $('liveStatus').textContent='تحذير تنفيذ يتطلب مراجعة فورية: '+result.state+' — '+result.message;
+  $('liveStatus').style.color='#ff9bad';
+ }else if(result.state==='PROTECTED'){
+  $('liveStatus').textContent='تم الشراء وتأكيد أمر OCO: '+result.symbol;
+  $('liveStatus').style.color='#20c997';
+ }else{
+  $('liveStatus').textContent=result.message||'لم يتم تنفيذ الصفقة.';
+  $('liveStatus').style.color='';
+ }
  engineLog('تنفيذ '+(result.symbol||'')+': '+(result.state||'')+' — '+(result.message||''));
 };
+
 $('enableLive').addEventListener('click',()=>{
- const phrase=$('liveConfirmation').value.trim();if(!window.LiveTradingNative){$('liveStatus').textContent='جسر التداول غير متاح.';return;}
- const ok=window.LiveTradingNative.enableLiveTrading(phrase);$('liveConfirmation').value='';
- if(ok){$('liveModeBadge').textContent='مفعّل';$('liveStatus').textContent='تم تفعيل التداول الحقيقي. تأكد من صلاحيات API ورصيد Spot.';}
+ const phrase=$('liveConfirmation').value.trim();
+ if(!window.LiveTradingNative){
+  $('liveStatus').textContent='جسر التداول غير متاح.';
+  return;
+ }
+ const ok=window.LiveTradingNative.enableLiveTrading(phrase);
+ $('liveConfirmation').value='';
+ if(ok){
+  $('liveModeBadge').textContent='مفعّل';
+  $('liveStatus').textContent='تم تفعيل التداول الحقيقي. تأكد من صلاحيات API ورصيد Spot.';
+ }
 });
+
 $('disableLive').addEventListener('click',()=>{
- if(window.LiveTradingNative&&window.LiveTradingNative.disableLiveTrading()){$('liveModeBadge').textContent='معطّل';$('liveStatus').textContent='تم إيقاف استقبال إشارات شراء جديدة. أوامر الحماية القائمة تبقى فعالة.';}
+ if(window.LiveTradingNative&&window.LiveTradingNative.disableLiveTrading()){
+  $('liveModeBadge').textContent='معطّل';
+  $('liveStatus').textContent='تم إيقاف استقبال إشارات شراء جديدة. أوامر الحماية القائمة تبقى فعالة.';
+ }
 });
-if(window.LiveTradingNative&&window.LiveTradingNative.isLiveTradingEnabled&&window.LiveTradingNative.isLiveTradingEnabled()){$('liveModeBadge').textContent='مفعّل';$('liveStatus').textContent='التداول الحقيقي مفعّل؛ ستُنفذ الإشارات الجديدة تلقائياً.';}
+
+if(window.LiveTradingNative&&window.LiveTradingNative.isLiveTradingEnabled&&window.LiveTradingNative.isLiveTradingEnabled()){
+ $('liveModeBadge').textContent='مفعّل';
+ $('liveStatus').textContent='التداول الحقيقي مفعّل؛ ستُنفذ الإشارات الجديدة تلقائياً.';
+}
+
 async function firstPass(closeTime,cycleKey){
- if(!engineRunning||cycleState.scanDone)return;cycleState.scanDone=true;cycleState.key=cycleKey;cycleState.eligible=[];
- setPhase('المسح الشامل');$('loadmsg').textContent='المسح الأول: فحص أزواج Binance Spot USDT على فريم '+timeframeShort()+'...';
+ if(!engineRunning||cycleState.scanDone)return;
+ cycleState.scanDone=true;
+ cycleState.key=cycleKey;
+ cycleState.eligible=[];
+ setPhase('المسح الشامل');
+ $('loadmsg').textContent='المسح الأول: فحص أزواج Binance Spot USDT على فريم '+timeframeShort()+'...';
  const snapshot=[...symbols],results=[],tasks=snapshot.map(symbol=>({symbol}));
  await mapLimit(tasks,ENGINE.concurrency,async task=>{
-  const candles=await fetchCandles(task.symbol);if(serverNow()>=closeTime-ENGINE.verifyLeadMs)return;
+  const candles=await fetchCandles(task.symbol);
+  if(serverNow()>=closeTime-ENGINE.verifyLeadMs)return;
   for(const sig of detectLiveSignals(candles,serverNow()))results.push({symbol:task.symbol,...sig,cycleKey,closeTime});
  },closeTime-ENGINE.verifyLeadMs);
  if(!engineRunning||cycleState.key!==cycleKey)return;
- cycleState.eligible=results;$('qualifiedCount').textContent=String(results.length);
+ cycleState.eligible=results;
+ $('qualifiedCount').textContent=String(results.length);
  engineLog(`اكتمل المسح الأول (${snapshot.length} عملة). المؤهلون: ${results.length}.`);
  $('loadmsg').textContent=`اكتمل المسح الأول: ${snapshot.length} عملة؛ المؤهلون ${results.length}.`;
 }
+
 async function finalPass(cycleKey){
  if(!engineRunning||cycleState.verifyDone||cycleState.key!==cycleKey)return;
- cycleState.verifyDone=true;setPhase('التحقق النهائي');$('loadmsg').textContent='إعادة فحص العملات المؤهلة فقط...';
+ cycleState.verifyDone=true;
+ setPhase('التحقق النهائي');
+ $('loadmsg').textContent='إعادة فحص العملات المؤهلة فقط...';
  const candidates=[...cycleState.eligible],confirmed=[],tasks=[...new Set(candidates.map(x=>x.symbol))].map(symbol=>({symbol}));
  await mapLimit(tasks,ENGINE.concurrency,async task=>{
-  const candles=await fetchCandles(task.symbol);if(serverNow()>=Number(cycleKey))return;
+  const candles=await fetchCandles(task.symbol);
+  if(serverNow()>=Number(cycleKey))return;
   for(const sig of detectLiveSignals(candles,serverNow()))confirmed.push({symbol:task.symbol,...sig,cycleKey});
  },Number(cycleKey));
  if(!engineRunning||cycleState.key!==cycleKey)return;
- lastConfirmed=confirmed;$('confirmedCount').textContent=String(confirmed.length);renderSignalList(confirmed);
+ lastConfirmed=confirmed;
+ $('confirmedCount').textContent=String(confirmed.length);
+ renderSignalList(confirmed);
  engineLog(`التحقق النهائي: ${candidates.length} مرشحاً؛ ${confirmed.length} إشارة مؤكدة.`);
  const liveEnabled=window.LiveTradingNative&&window.LiveTradingNative.isLiveTradingEnabled&&window.LiveTradingNative.isLiveTradingEnabled();
  if(liveEnabled){
-  const unique=[...new Map(confirmed.map(x=>[x.symbol,x])).values()];const capital=window.totalCapitalUsdt;
-  if(!Number.isFinite(capital)||capital<=0){$('liveStatus').textContent='توجد إشارات لكن إجمالي رأس المال غير متاح. حدّث الأرصدة قبل التشغيل.';}
-  else unique.forEach(item=>{const accepted=window.LiveTradingNative.executeSignal(item.symbol,'4h',String(item.stamp),String(item.signalClose),String(item.signalLow),String(capital),String(readStopLimitGapPercent()),Number(item.case));if(accepted)engineLog('تم تسليم الإشارة لمحرك التنفيذ: '+item.symbol+' CASE '+item.case);});
- }else{$('liveStatus').textContent='الإشارات مرصودة فقط؛ فعّل التداول الحقيقي لإرسال الأوامر.';}
- $('loadmsg').textContent=`انتهت دورة ${timeframeShort()}. الإشارات المؤكدة: ${confirmed.length}.`;setPhase('اكتملت الدورة');
+  const unique=[...new Map(confirmed.map(x=>[x.symbol,x])).values()];
+  const capital=window.totalCapitalUsdt;
+  if(!Number.isFinite(capital)||capital<=0){
+   $('liveStatus').textContent='توجد إشارات لكن إجمالي رأس المال غير متاح. حدّث الأرصدة قبل التشغيل.';
+  }else{
+   unique.forEach(item=>{
+    const accepted=window.LiveTradingNative.executeSignal(
+     item.symbol,
+     selectedTimeframe,
+     String(item.stamp),
+     String(item.signalClose),
+     String(item.signalLow),
+     String(capital),
+     String(readStopLimitGapPercent()),
+     Number(item.case)
+    );
+    if(accepted)engineLog('تم تسليم الإشارة لمحرك التنفيذ: '+item.symbol+' CASE '+item.case);
+   });
+  }
+ }else{
+  $('liveStatus').textContent='الإشارات مرصودة فقط؛ فعّل التداول الحقيقي لإرسال الأوامر.';
+ }
+ $('loadmsg').textContent=`انتهت دورة ${timeframeShort()}. الإشارات المؤكدة: ${confirmed.length}.`;
+ setPhase('اكتملت الدورة');
 }
+
 async function schedulerTick(){
- if(!engineRunning||tickBusy)return;tickBusy=true;
+ if(!engineRunning||tickBusy)return;
+ tickBusy=true;
  try{
   if(Date.now()-clockSyncAt>300000)await syncServerClock();
   const now=serverNow(),cycle=nextCycle(now),remaining=cycle.close-now,seconds=Math.max(0,Math.ceil(remaining/1000));
   $('cycleCountdown').textContent=`${Math.floor(seconds/3600)}:${String(Math.floor(seconds%3600/60)).padStart(2,'0')}:${String(seconds%60).padStart(2,'0')}`;
-  if(cycleState.key!==cycle.key){cycleState={key:cycle.key,scanDone:false,verifyDone:false,eligible:[]};if(window.AlgoNative&&window.AlgoNative.refreshUsdtBalance)window.AlgoNative.refreshUsdtBalance();}
+  if(cycleState.key!==cycle.key){
+   cycleState={key:cycle.key,scanDone:false,verifyDone:false,eligible:[]};
+   if(window.AlgoNative&&window.AlgoNative.refreshUsdtBalance)window.AlgoNative.refreshUsdtBalance();
+  }
   if(remaining<=ENGINE.scanLeadMs&&remaining>ENGINE.verifyLeadMs&&!cycleState.scanDone)await firstPass(cycle.close,cycle.key);
   if(remaining<=ENGINE.verifyLeadMs&&remaining>0&&!cycleState.verifyDone){
-   if(!cycleState.scanDone){cycleState.scanDone=true;cycleState.verifyDone=true;setPhase('تجاوز الدورة');engineLog('تم تجاوز الدورة لعدم اكتمال المسح الأول.');}
-   else await finalPass(cycle.key);
+   if(!cycleState.scanDone){
+    cycleState.scanDone=true;
+    cycleState.verifyDone=true;
+    setPhase('تجاوز الدورة');
+    engineLog('تم تجاوز الدورة لعدم اكتمال المسح الأول.');
+   }else{
+    await finalPass(cycle.key);
+   }
   }
   if(remaining<=0)cycleState={key:null,scanDone:false,verifyDone:false,eligible:[]};
- }catch(e){setPhase('خطأ اتصال');$('loadmsg').textContent='خطأ أثناء المراقبة: '+(e.message||e);engineLog('خطأ: '+(e.message||e));}
- finally{tickBusy=false;}
+ }catch(e){
+  setPhase('خطأ اتصال');
+  $('loadmsg').textContent='خطأ أثناء المراقبة: '+(e.message||e);
+  engineLog('خطأ: '+(e.message||e));
+ }finally{
+  tickBusy=false;
+ }
 }
+
 async function startEngine(){
  if(engineRunning)return;
- if(!csvFileLoaded||!csvRequestedSymbols.length){$('engineStatus').textContent='ارفع ملف CSV قبل START. لن يتم تداول أي زوج تلقائياً.';return;}
- if(!window.AlgoNative||typeof window.AlgoNative.startBackgroundMonitoring!=='function'||!window.AlgoNative.startBackgroundMonitoring()){$('engineStatus').textContent='تعذر تشغيل خدمة الخلفية؛ لم تبدأ المراقبة.';return;}
- engineRunning=true;$('start').disabled=true;$('stop').disabled=false;timeframeSelect.disabled=true;setConnection(true,'مراقبة '+timeframeShort());$('engineStatus').textContent='جارٍ التحقق من أزواج CSV المحددة...';
+ if(!csvFileLoaded||!csvRequestedSymbols.length){
+  $('engineStatus').textContent='ارفع ملف CSV قبل START. لن يتم تداول أي زوج تلقائياً.';
+  return;
+ }
+ if(!window.AlgoNative||typeof window.AlgoNative.startBackgroundMonitoring!=='function'||!window.AlgoNative.startBackgroundMonitoring()){
+  $('engineStatus').textContent='تعذر تشغيل خدمة الخلفية؛ لم تبدأ المراقبة.';
+  return;
+ }
+ engineRunning=true;
+ $('start').disabled=true;
+ $('stop').disabled=false;
+ timeframeSelect.disabled=true;
+ setConnection(true,'مراقبة '+timeframeShort());
+ $('engineStatus').textContent='جارٍ التحقق من أزواج CSV المحددة...';
  setPhase('تحميل الأزواج');
- try{await loadAllSpotUsdtSymbols();window.totalCapitalUsdt=null;if(window.AlgoNative&&window.AlgoNative.refreshUsdtBalance){$('balanceStatus').textContent='جارٍ تحديث رأس المال تلقائياً...';window.AlgoNative.refreshUsdtBalance();for(let i=0;i<40&&!Number.isFinite(window.totalCapitalUsdt);i++)await new Promise(resolve=>setTimeout(resolve,250));} $('engineStatus').textContent='المراقبة تعمل على فريم '+timeframeLabel()+'. سيتم تنفيذ الإشارات إذا كان التداول الحقيقي مفعّلاً.';await syncServerClock();engineLog('بدأت مراقبة '+labelForLog()+' وتمت مزامنة ساعة Binance.');await schedulerTick();scheduler=setInterval(schedulerTick,1000);}
- catch(e){if(window.AlgoNative&&window.AlgoNative.stopBackgroundMonitoring)window.AlgoNative.stopBackgroundMonitoring();engineRunning=false;$('start').disabled=false;$('stop').disabled=true;timeframeSelect.disabled=false;setConnection(false,'خطأ اتصال');$('engineStatus').textContent='تعذر الاتصال: '+e.message;setPhase('متوقف');}
+ try{
+  await loadAllSpotUsdtSymbols();
+  window.totalCapitalUsdt=null;
+  if(window.AlgoNative&&window.AlgoNative.refreshUsdtBalance){
+   $('balanceStatus').textContent='جارٍ تحديث رأس المال تلقائياً...';
+   window.AlgoNative.refreshUsdtBalance();
+   for(let i=0;i<40&&!Number.isFinite(window.totalCapitalUsdt);i++)await new Promise(resolve=>setTimeout(resolve,250));
+  }
+  $('engineStatus').textContent='المراقبة تعمل على فريم '+timeframeLabel()+'. سيتم تنفيذ الإشارات إذا كان التداول الحقيقي مفعّلاً.';
+  await syncServerClock();
+  engineLog('بدأت مراقبة '+labelForLog()+' وتمت مزامنة ساعة Binance.');
+  await schedulerTick();
+  scheduler=setInterval(schedulerTick,1000);
+ }catch(e){
+  if(window.AlgoNative&&window.AlgoNative.stopBackgroundMonitoring)window.AlgoNative.stopBackgroundMonitoring();
+  engineRunning=false;
+  $('start').disabled=false;
+  $('stop').disabled=true;
+  timeframeSelect.disabled=false;
+  setConnection(false,'خطأ اتصال');
+  $('engineStatus').textContent='تعذر الاتصال: '+e.message;
+  setPhase('متوقف');
+ }
 }
-function stopEngine(){engineRunning=false;clearInterval(scheduler);scheduler=null;if(window.AlgoNative&&window.AlgoNative.stopBackgroundMonitoring)window.AlgoNative.stopBackgroundMonitoring();$('start').disabled=false;$('stop').disabled=true;timeframeSelect.disabled=false;setConnection(false,'متوقف');$('engineStatus').textContent='تم إيقاف المراقبة. أوامر OCO القائمة لا تتأثر.';setPhase('متوقف');engineLog('تم إيقاف المراقبة.');}
-$('start').addEventListener('click',startEngine);$('stop').addEventListener('click',stopEngine);
-</script></body></html>
+
+function stopEngine(){
+ engineRunning=false;
+ clearInterval(scheduler);
+ scheduler=null;
+ if(window.AlgoNative&&window.AlgoNative.stopBackgroundMonitoring)window.AlgoNative.stopBackgroundMonitoring();
+ $('start').disabled=false;
+ $('stop').disabled=true;
+ timeframeSelect.disabled=false;
+ setConnection(false,'متوقف');
+ $('engineStatus').textContent='تم إيقاف المراقبة. أوامر OCO القائمة لا تتأثر.';
+ setPhase('متوقف');
+ engineLog('تم إيقاف المراقبة.');
+}
+
+$('start').addEventListener('click',startEngine);
+$('stop').addEventListener('click',stopEngine);
+</script>
+</body>
+</html>
