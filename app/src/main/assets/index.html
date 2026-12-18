@@ -294,10 +294,24 @@ window.onExecutionReconciliationResult=function(result){
 updateCapitalAllocation('--');
 setConnection(false,'غير متصل');
 
-/* زر مسح سجل المراقبة: يمسح النص الظاهر فقط ولا يغيّر أي بيانات أخرى */
+/* مسح جميع السجلات والنتائج الظاهرة في الواجهة */
 $('clearLog').addEventListener('click',()=>{
- if(!confirm('هل تريد مسح سجل المراقبة الظاهر؟'))return;
+ if(!confirm('هل تريد مسح جميع السجلات والنتائج الظاهرة؟ لن يؤثر ذلك على إعدادات البوت أو أوامر Binance القائمة.'))return;
+
+ // سجل المراقبة ونتائج الإشارات والتنفيذ والمصالحة
  $('log').textContent='السجل فارغ.';
+ $('signalResults').textContent='تم مسح نتائج الإشارات.';
+ $('executionResults').textContent='تم مسح نتائج التنفيذ المعروضة.';
+ $('reconciliationStatus').textContent='تم مسح نتيجة فحص المصالحة المعروضة.';
+
+ // مؤشرات وملخصات نتائج دورات المسح
+ $('qualifiedCount').textContent='0';
+ $('confirmedCount').textContent='0';
+ $('loadmsg').textContent='تم مسح نتائج المسح السابقة.';
+
+ // مسح النتائج المؤقتة الموجودة في الذاكرة فقط
+ lastConfirmed=[];
+ cycleState={key:null,scanDone:false,verifyDone:false,eligible:[]};
 });
 
 /* محرك الاستراتيجية */
