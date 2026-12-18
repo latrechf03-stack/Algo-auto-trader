@@ -141,8 +141,34 @@ function updateCapitalAllocation(totalText){
 }
 window.updateCapitalAllocation=updateCapitalAllocation;
 function escapeHTML(v){return String(v).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
+const gapNote=$('gap').parentElement.querySelector('.note');
+function readStopLimitGapPercent(){
+ const raw=String($('gap').value).trim().replace(',','.');
+ const n=Number(raw);
+ return Number.isFinite(n)&&n>=0.01&&n<=5?n:0.20;
+}
+function updateStopLimitGapDisplay(persist=false,normalize=false){
+ const raw=String($('gap').value).trim().replace(',','.');
+ let n=Number(raw);
+ if(!Number.isFinite(n)||raw==='') {
+  if(gapNote) gapNote.textContent='أدخل هامشاً بين 0.01% و5%. القيمة المستخدمة مؤقتاً 0.20%.';
+  return;
+ }
+ if(normalize){
+  n=Math.max(0.01,Math.min(5,n));
+  $('gap').value=n.toFixed(2);
+ }
+ const valid=n>=0.01&&n<=5;
+ if(gapNote) gapNote.textContent=valid
+  ? `الهامش الحالي: ${n.toFixed(2)}%، ويُطبّق على سعر Stop Limit أسفل سعر التفعيل.`
+  : 'الهامش يجب أن يكون بين 0.01% و5%.';
+ if(persist&&valid) localStorage.setItem(STORAGE.gap,n.toFixed(2));
+}
 $('gap').value=localStorage.getItem(STORAGE.gap)||'0.20';
-$('gap').addEventListener('change',()=>{const n=Math.max(.01,Math.min(5,Number($('gap').value)||.20));$('gap').value=n.toFixed(2);localStorage.setItem(STORAGE.gap,String(n));});
+updateStopLimitGapDisplay(false,true);
+$('gap').addEventListener('input',()=>updateStopLimitGapDisplay(true,false));
+$('gap').addEventListener('change',()=>updateStopLimitGapDisplay(true,true));
+$('gap').addEventListener('blur',()=>updateStopLimitGapDisplay(true,true));
 $('refreshBalance').addEventListener('click',()=>{
  if(window.AlgoNative&&typeof window.AlgoNative.refreshUsdtBalance==='function'){$('balanceStatus').textContent='جارٍ تحديث الأرصدة...';window.AlgoNative.refreshUsdtBalance();}
  else $('balanceStatus').textContent='قراءة الرصيد متاحة من تطبيق Android الأصلي فقط.';
@@ -368,7 +394,7 @@ async function finalPass(cycleKey){
  if(liveEnabled){
   const unique=[...new Map(confirmed.map(x=>[x.symbol,x])).values()];const capital=window.totalCapitalUsdt;
   if(!Number.isFinite(capital)||capital<=0){$('liveStatus').textContent='توجد إشارات لكن إجمالي رأس المال غير متاح. حدّث الأرصدة قبل التشغيل.';}
-  else unique.forEach(item=>{const accepted=window.LiveTradingNative.executeSignal(item.symbol,'4h',String(item.stamp),String(item.signalClose),String(item.signalLow),String(capital),String(Number($('gap').value)||0.20),Number(item.case));if(accepted)engineLog('تم تسليم الإشارة لمحرك التنفيذ: '+item.symbol+' CASE '+item.case);});
+  else unique.forEach(item=>{const accepted=window.LiveTradingNative.executeSignal(item.symbol,'4h',String(item.stamp),String(item.signalClose),String(item.signalLow),String(capital),String(readStopLimitGapPercent()),Number(item.case));if(accepted)engineLog('تم تسليم الإشارة لمحرك التنفيذ: '+item.symbol+' CASE '+item.case);});
  }else{$('liveStatus').textContent='الإشارات مرصودة فقط؛ فعّل التداول الحقيقي لإرسال الأوامر.';}
  $('loadmsg').textContent=`انتهت دورة ${timeframeShort()}. الإشارات المؤكدة: ${confirmed.length}.`;setPhase('اكتملت الدورة');
 }
