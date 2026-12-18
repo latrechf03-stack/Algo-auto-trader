@@ -1,4 +1,3 @@
-
 <!DOCTYPE html>
 <html lang="ar" dir="rtl">
 <head>
@@ -99,7 +98,14 @@ input,button{font:inherit;color:var(--text);background:#0a1220;border:1px solid 
 </section>
 
 <section class="card">
- <div class="head"><b>سجل المراقبة</b><span class="muted">مراقبة وتنفيذ</span></div><div id="log" class="statusbox">سيظهر هنا سجل الاتصال والمسح والأخطاء.</div>
+ <div class="head">
+  <b>سجل المراقبة</b>
+  <div style="display:flex;align-items:center;gap:8px">
+   <span class="muted">مراقبة وتنفيذ</span>
+   <button id="clearLog" class="btn stop" style="width:auto;padding:7px 11px;font-size:11px">مسح السجل</button>
+  </div>
+ </div>
+ <div id="log" class="statusbox">سيظهر هنا سجل الاتصال والمسح والأخطاء.</div>
 </section>
 
 <section class="card">
@@ -287,6 +293,12 @@ window.onExecutionReconciliationResult=function(result){
 
 updateCapitalAllocation('--');
 setConnection(false,'غير متصل');
+
+/* زر مسح سجل المراقبة: يمسح النص الظاهر فقط ولا يغيّر أي بيانات أخرى */
+$('clearLog').addEventListener('click',()=>{
+ if(!confirm('هل تريد مسح سجل المراقبة الظاهر؟'))return;
+ $('log').textContent='السجل فارغ.';
+});
 
 /* محرك الاستراتيجية */
 const TIMEFRAMES={
