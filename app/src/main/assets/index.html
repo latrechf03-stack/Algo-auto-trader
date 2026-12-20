@@ -713,7 +713,8 @@ function startContinuousScan(closeTime,cycleKey){
  state.scanning=true;
  setPhase('المراقبة المستمرة');
  $('loadmsg').textContent='المسح المستمر نشط لهذه الشمعة؛ تُحفظ كل عملة تحقق الشروط حتى لو اختفت لاحقاً.';
- const snapshot=[...symbols];
+ // mapLimit يتعامل مع مهام كائنات؛ symbols هي نصوص مباشرة مثل BTCUSDT.
+ const snapshot=symbols.map(symbol=>({symbol}));
  state.scanPromise=(async()=>{
   while(engineRunning&&cycleState===state&&serverNow()<closeTime-ENGINE.verifyLeadMs){
    const round=++state.scanRounds;
