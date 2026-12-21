@@ -142,11 +142,19 @@ class BinanceExecutionEngine(
         // Before reserving another slot, release only OCO positions whose Binance
         // order list is ALL_DONE and whose individual leg is confirmed FILLED.
         reconcileFilledOcoPositions(apiKey, secret)
-        val openCount = countReservedPositions()
+        val reservedCount = countReservedPositions()
 
         val selectedMaxOpenTrades = request.plan.maxOpenTrades.coerceIn(1, TradingPreflight.MAX_CAPITAL_SHARES)
-        check(openCount < selectedMaxOpenTrades) {
-            "تم بلوغ الحد الأقصى المختار: $selectedMaxOpenTrades صفقات مفتوحة"
+        // Read Binance's actual open OCO order lists immediately before any BUY.
+        // If Binance cannot confirm this count, signedGetArray throws and execution
+        // stops here (fail-closed). The local reservation count remains an extra guard.
+        val openOcoCount = readOpenOcoOrderListCount(apiKey, secret)
+        check(ExecutionSafetyPolicy.canStartAnotherPosition(
+            openOcoCount,
+            reservedCount,
+            selectedMaxOpenTrades
+        )) {
+            "تم منع الشراء: أوامر OCO المفتوحة ($openOcoCount) أو الصفقات المحجوزة ($reservedCount) بلغت حد الحصص المختار ($selectedMaxOpenTrades)"
         }
 
         val symbol = request.plan.symbol.uppercase(Locale.US)
@@ -714,6 +722,47 @@ class BinanceExecutionEngine(
         secret: String
     ): JSONObject = signedRequest("GET", path, params, key, secret)
 
+    /** Reads an authenticated Binance endpoint whose response is a JSON array. */
+    private fun signedGetArray(
+        path: String,
+        params: List<Pair<String, String>>,
+        key: String,
+        secret: String
+    ): JSONArray {
+        require(key.isNotBlank() && secret.isNotBlank()) { "مفاتيح Binance غير متاحة" }
+        val all = params + listOf(
+            "recvWindow" to RECV_WINDOW.toString(),
+            "timestamp" to System.currentTimeMillis().toString()
+        )
+        val query = all.joinToString("&") { "${enc(it.first)}=${enc(it.second)}" }
+        val signature = hmacSha256(query, secret)
+        val request = Request.Builder()
+            .url("$baseUrl$path?$query&signature=$signature")
+            .header("X-MBX-APIKEY", key)
+            .header("Accept", "application/json")
+            .get()
+            .build()
+
+        HTTP_CLIENT.newCall(request).execute().use { response ->
+            val body = response.body?.string().orEmpty()
+            if (!response.isSuccessful) {
+                throw IllegalStateException("Binance HTTP ${response.code}: ${body.take(500)}")
+            }
+            return JSONArray(body)
+        }
+    }
+
+    /** Number of OCO order lists currently open on this Binance Spot account. */
+    private fun readOpenOcoOrderListCount(key: String, secret: String): Int {
+        val lists = signedGetArray("/api/v3/openOrderList", emptyList(), key, secret)
+        var count = 0
+        for (i in 0 until lists.length()) {
+            val item = lists.optJSONObject(i) ?: continue
+            if (item.optString("listOrderStatus") == "EXECUTING") count++
+        }
+        return count
+    }
+
     private fun signedPost(
         path: String,
         params: List<Pair<String, String>>,
@@ -1048,6 +1097,16 @@ class BinanceExecutionEngine(
 
 /** Pure fail-closed policy shared by the engine and its unit tests. */
 internal object ExecutionSafetyPolicy {
+
+    /** Both exchange OCO lists and local unresolved reservations must be below the cap. */
+    fun canStartAnotherPosition(
+        openOcoOrderLists: Int,
+        reservedPositions: Int,
+        selectedShareLimit: Int
+    ): Boolean = selectedShareLimit > 0 &&
+        openOcoOrderLists >= 0 && reservedPositions >= 0 &&
+        openOcoOrderLists < selectedShareLimit &&
+        reservedPositions < selectedShareLimit
 
     fun parseState(
         raw: String
