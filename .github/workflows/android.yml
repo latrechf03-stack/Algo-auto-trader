@@ -1,4 +1,3 @@
-
 name: Android Build
 
 on:
@@ -30,7 +29,7 @@ jobs:
         with:
           gradle-version: '8.9'
 
-      - name: Run Unit Tests (Execution Safety + Background Service Lifecycle)
+      - name: Run Unit Tests (Execution Safety + Service Lifecycle)
         run: gradle testDebugUnitTest
 
       - name: Upload Unit Test Reports
@@ -39,6 +38,24 @@ jobs:
         with:
           name: ALGO-Unit-Test-Reports
           path: app/build/test-results/testDebugUnitTest/*.xml
+          if-no-files-found: warn
+
+      - name: Run Android Emulator Integration Tests
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          arch: x86_64
+          profile: pixel_2
+          script: gradle connectedDebugAndroidTest
+
+      - name: Upload Android Integration Test Reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ALGO-Android-Integration-Test-Reports
+          path: |
+            app/build/outputs/androidTest-results/connected/*.xml
+            app/build/reports/androidTests/connected/**
           if-no-files-found: warn
 
       - name: Build Android APK
