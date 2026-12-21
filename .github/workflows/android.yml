@@ -35,7 +35,7 @@ jobs:
         with:
           gradle-version: '8.9'
 
-      - name: Run Unit Tests (Execution Safety + Service Lifecycle)
+      - name: Run Unit Tests
         run: gradle testDebugUnitTest --no-daemon
 
       - name: Upload Unit Test Reports
@@ -62,42 +62,14 @@ jobs:
             -no-window
             -no-audio
             -no-boot-anim
-            -gpu swiftshader_indirect
-            -camera-back none
           script: |
-            set -euo pipefail
-
-            echo "Connected Android devices:"
+            echo "Checking Android emulator..."
             adb devices -l
 
-            echo "Waiting for emulator device..."
-            adb wait-for-device
+            echo "Checking Android boot status..."
+            adb shell getprop sys.boot_completed
 
-            echo "Waiting for Android boot to complete..."
-            BOOT_COMPLETED=""
-            for attempt in $(seq 1 120); do
-              if adb get-state 1>/dev/null 2>&1; then
-                BOOT_COMPLETED="$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r' || true)"
-                if [ "$BOOT_COMPLETED" = "1" ]; then
-                  break
-                fi
-              fi
-              sleep 5
-            done
-
-            if [ "$BOOT_COMPLETED" != "1" ]; then
-              echo "::error::Android emulator did not finish booting."
-              adb devices -l || true
-              adb logcat -d -t 500 || true
-              exit 1
-            fi
-
-            echo "Emulator boot completed."
-
-            adb shell settings put global window_animation_scale 0
-            adb shell settings put global transition_animation_scale 0
-            adb shell settings put global animator_duration_scale 0
-
+            echo "Running Android integration tests..."
             gradle connectedDebugAndroidTest --no-daemon --stacktrace
 
       - name: Upload Android Integration Test Reports
