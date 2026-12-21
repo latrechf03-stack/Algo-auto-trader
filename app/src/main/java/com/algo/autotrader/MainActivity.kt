@@ -616,20 +616,36 @@ class MainActivity : Activity() {
         @JavascriptInterface
         fun startBackgroundMonitoring(configJson: String): Boolean {
             if (!ensureNotificationsEnabled()) return false
-            return try {
-                val intent = Intent(this@MainActivity, MonitoringForegroundService::class.java)
-                    .setAction(MonitoringForegroundService.ACTION_START)
-                    .putExtra(MonitoringForegroundService.EXTRA_CONFIG, configJson)
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                    startForegroundService(intent)
-                } else {
-                    startService(intent)
+
+            // Do not block the JavaScript bridge thread while Android creates the
+            // foreground service. Dispatch the request to the Activity main thread
+            // and return immediately to the WebView.
+            val intent = Intent(this@MainActivity, MonitoringForegroundService::class.java)
+                .setAction(MonitoringForegroundService.ACTION_START)
+                .putExtra(MonitoringForegroundService.EXTRA_CONFIG, configJson)
+
+            runOnUiThread {
+                try {
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                        ContextCompat.startForegroundService(this@MainActivity, intent)
+                    } else {
+                        startService(intent)
+                    }
+                    updateApiStatus("تم إرسال طلب تشغيل خدمة المراقبة الخلفية إلى Android")
+                } catch (e: Exception) {
+                    val reason = e.message ?: e.javaClass.simpleName
+                    updateApiStatus("تعذر تشغيل خدمة المراقبة الخلفية: $reason")
+                    runOnUiThread {
+                        if (::web.isInitialized) {
+                            val msg = JSONObject.quote("تعذر تشغيل خدمة الخلفية: $reason")
+                            web.evaluateJavascript(
+                                "document.getElementById('engineStatus').textContent=$msg;", null
+                            )
+                        }
+                    }
                 }
-                true
-            } catch (e: Exception) {
-                updateApiStatus("تعذر تشغيل خدمة العمل بالخلفية: ${e.message ?: "تحقق من إعدادات الهاتف"}")
-                false
             }
+            return true
         }
 
         @JavascriptInterface
