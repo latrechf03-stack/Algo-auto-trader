@@ -347,7 +347,7 @@ function labelForLog(){
  return timeframeLabel()+' ('+timeframeShort()+')';
 }
 
-let engineRunning=false,scheduler=null,serverOffset=0,clockSyncAt=0,tickBusy=false;
+let engineRunning=false,scheduler=null,serverOffset=0,clockSyncAt=0,tickBusy=false,clockSyncPromise=null,clockSyncRetryAt=0;
 let cycleState={key:null,scanStarted:false,scanning:false,scanPromise:null,scanRounds:0,verifyDone:false,eligible:[]},lastConfirmed=[];
 
 function createCycleState(key=null){
@@ -444,9 +444,25 @@ async function loadAllSpotUsdtSymbols(){
 
 async function syncServerClock(){
  const t=await publicJSON('/api/v3/time');
- serverOffset=Number(t.serverTime)-Date.now();
+ const serverTime=Number(t&&t.serverTime);
+ if(!Number.isFinite(serverTime)||serverTime<=0)throw Error('استجابة توقيت Binance غير صالحة');
+ serverOffset=serverTime-Date.now();
  clockSyncAt=Date.now();
- return Number(t.serverTime);
+ return serverTime;
+}
+
+function requestClockSync(){
+ if(clockSyncPromise)return clockSyncPromise;
+ if(Date.now()<clockSyncRetryAt)return Promise.resolve(false);
+ clockSyncPromise=syncServerClock().then(()=>{
+  engineLog('تمت مزامنة ساعة Binance بنجاح.');
+  if(engineRunning){setConnection(true,'متصل · '+timeframeShort());setPhase('المراقبة نشطة');}
+ }).catch(error=>{
+  clockSyncRetryAt=Date.now()+15000;
+  $('loadmsg').textContent='تعذر مزامنة ساعة Binance: '+(error.message||error)+'؛ سيستمر تحديث العداد محلياً وتُعاد المحاولة.';
+  engineLog('فشل مزامنة الساعة: '+(error.message||error));
+ }).finally(()=>{clockSyncPromise=null;});
+ return clockSyncPromise;
 }
 
 function serverNow(){return Date.now()+serverOffset;}
@@ -745,10 +761,18 @@ async function finalPass(cycleKey){
 }
 
 async function schedulerTick(){
- if(!engineRunning||tickBusy)return;
+ if(!engineRunning)return;
+ // Update the visible countdown before any network operation. It must never
+ // freeze while Binance time or market data requests are pending.
+ const displayNow=serverNow();
+ const displayCycle=nextCycle(displayNow);
+ const displayRemaining=displayCycle.close-displayNow;
+ const displaySeconds=Math.max(0,Math.ceil(displayRemaining/1000));
+ $('cycleCountdown').textContent=`${Math.floor(displaySeconds/3600)}:${String(Math.floor(displaySeconds%3600/60)).padStart(2,'0')}:${String(displaySeconds%60).padStart(2,'0')}`;
+ if(!clockSyncAt||Date.now()-clockSyncAt>300000){requestClockSync();return;}
+ if(tickBusy)return;
  tickBusy=true;
  try{
-  if(Date.now()-clockSyncAt>300000)await syncServerClock();
   refreshOpenOcoCount(false);
   const now=serverNow(),cycle=nextCycle(now),remaining=cycle.close-now,seconds=Math.max(0,Math.ceil(remaining/1000));
   $('cycleCountdown').textContent=`${Math.floor(seconds/3600)}:${String(Math.floor(seconds%3600/60)).padStart(2,'0')}:${String(seconds%60).padStart(2,'0')}`;
@@ -773,45 +797,6 @@ async function schedulerTick(){
  }
 }
 
-let backgroundStartupPoll=null;
-function waitForBackgroundStartupConfirmation(){
- if(backgroundStartupPoll)clearInterval(backgroundStartupPoll);
- let elapsed=0;
- backgroundStartupPoll=setInterval(()=>{
-  elapsed+=1000;
-  let result;
-  try{
-   if(!window.AlgoNative||!window.AlgoNative.getBackgroundStartupState)throw Error('جسر تأكيد Android غير متاح');
-   result=JSON.parse(window.AlgoNative.getBackgroundStartupState());
-  }catch(e){
-   $('engineStatus').textContent='تعذر قراءة تأكيد خدمة الخلفية: '+(e.message||e);
-   return;
-  }
-  const state=String(result.state||'UNKNOWN');
-  const message=String(result.message||'');
-  if(state==='RUNNING'){
-   clearInterval(backgroundStartupPoll);backgroundStartupPoll=null;
-   $('engineStatus').textContent='خدمة المراقبة الخلفية نشطة؛ '+message;
-   setConnection(true,'الخلفية نشطة');setPhase('تعمل في الخلفية');
-   engineLog('تأكيد Android: '+message);
-  }else if(state==='FAILED'){
-   clearInterval(backgroundStartupPoll);backgroundStartupPoll=null;
-   $('engineStatus').textContent='فشل تشغيل خدمة الخلفية: '+message;
-   $('start').disabled=false;$('stop').disabled=true;timeframeSelect.disabled=false;$('capitalShares').disabled=false;
-   setConnection(false,'فشل تشغيل الخلفية');setPhase('فشل');engineLog('فشل تأكيد Android: '+message);
-  }else{
-   $('engineStatus').textContent=(message||'جارٍ انتظار بدء خدمة الخلفية...')+' ('+state+')';
-  }
-  if(elapsed>=45000&&backgroundStartupPoll){
-   clearInterval(backgroundStartupPoll);backgroundStartupPoll=null;
-   $('engineStatus').textContent='لم يصل تأكيد اكتمال تشغيل الخلفية خلال 45 ثانية. آخر حالة: '+state+' — '+message;
-   engineLog('انتهت مهلة انتظار تأكيد Android؛ آخر حالة: '+state+' — '+message);
-   $('start').disabled=false;$('stop').disabled=true;timeframeSelect.disabled=false;$('capitalShares').disabled=false;
-   setConnection(false,'انتهت مهلة التشغيل');setPhase('مهلة التأكيد');
-  }
- },1000);
-}
-
 async function startEngine(fromBackground=false){
  if(engineRunning)return;
  if(!csvFileLoaded||!csvRequestedSymbols.length){
@@ -828,7 +813,20 @@ async function startEngine(fromBackground=false){
  $('engineStatus').textContent='جارٍ التحقق من أزواج CSV المحددة...';
  setPhase('تحميل الأزواج');
  try{
-  await loadAllSpotUsdtSymbols();
+  if(fromBackground){
+   // The foreground Activity already validated the uploaded CSV against
+   // Binance exchangeInfo. Reuse that exact allow-list in the service WebView
+   // instead of repeating a slow exchangeInfo request during startup.
+   symbols=[...new Set(csvRequestedSymbols)];
+   if(!symbols.length)throw Error('قائمة أزواج CSV فارغة في خدمة الخلفية.');
+   $('coinCount').textContent=String(symbols.length);
+   $('listStatus').textContent=symbols.length+' زوجاً من قائمة CSV المعتمدة';
+   $('coinPreview').textContent=symbols.slice(0,90).join(' · ');
+   $('csvStatus').textContent='جاهز · قائمة CSV المعتمدة';
+   engineLog('تم استعادة '+symbols.length+' زوجاً من قائمة CSV المحفوظة دون إعادة تحميل exchangeInfo.');
+  }else{
+   await loadAllSpotUsdtSymbols();
+  }
   if(!fromBackground)window.totalCapitalUsdt=null;
   if(!fromBackground&&window.AlgoNative&&window.AlgoNative.refreshUsdtBalance){
    $('balanceStatus').textContent='جارٍ تحديث رأس المال تلقائياً...';
@@ -844,27 +842,21 @@ async function startEngine(fromBackground=false){
    const accepted=window.AlgoNative&&window.AlgoNative.startBackgroundMonitoring&&window.AlgoNative.startBackgroundMonitoring(JSON.stringify(config));
    if(!accepted)throw Error('تعذر إرسال طلب تشغيل خدمة التداول الخلفية.');
    engineRunning=false;
-   $('engineStatus').textContent='تم قبول طلب التشغيل؛ بانتظار تأكيد خدمة Android...';
+   $('engineStatus').textContent='تم إرسال طلب تشغيل خدمة الخلفية؛ جارٍ تهيئة المراقبة.';
    $('start').disabled=true;$('stop').disabled=false;timeframeSelect.disabled=true;$('capitalShares').disabled=true;
-   setConnection(true,'بانتظار تأكيد الخلفية');publishBackgroundStatus();setPhase('انتظار تأكيد الخدمة');
-   engineLog('تم إرسال طلب تشغيل خدمة Android؛ جارٍ انتظار التأكيد الفعلي من الخدمة.');
-   waitForBackgroundStartupConfirmation();
+   setConnection(true,'جارٍ تشغيل خدمة الخلفية');publishBackgroundStatus();setPhase('تهيئة الخلفية');
+   engineLog('تم إرسال طلب تشغيل خدمة Android؛ يجب أن يظهر إشعار المراقبة أثناء التهيئة.');
    return;
   }
-  await syncServerClock();
-  engineLog('بدأت مراقبة '+labelForLog()+' داخل خدمة الخلفية وتمت مزامنة ساعة Binance.');
-  // Run the first cycle immediately, then let Android's foreground service
-  // drive one-second ticks instead of relying on throttled WebView timers.
-  await schedulerTick();
-  if(fromBackground&&window.AlgoNative&&window.AlgoNative.reportBackgroundReady){
-   window.AlgoNative.reportBackgroundReady();
-  }
-   // The Android foreground service owns scheduling after startup confirmation.
+  engineLog('بدأ محرك الخلفية. يجري تحديث العداد فوراً ثم مزامنة ساعة Binance في الخلفية.');
+  $('engineStatus').textContent='خدمة الخلفية بدأت؛ جارٍ مزامنة ساعة Binance دون إيقاف العداد.';
+  setPhase('مزامنة الساعة');
+  publishBackgroundStatus();
+  // Do not block startup on the network. Android's one-second scheduler keeps
+  // the countdown moving while the clock request retries independently.
+  schedulerTick();
  }catch(e){
-  if(fromBackground&&window.AlgoNative&&window.AlgoNative.reportBackgroundFailure){
-   window.AlgoNative.reportBackgroundFailure(e.message||String(e));
-  }
-  if(!fromBackground&&window.AlgoNative&&window.AlgoNative.stopBackgroundMonitoring)window.AlgoNative.stopBackgroundMonitoring();
+  if(window.AlgoNative&&window.AlgoNative.stopBackgroundMonitoring)window.AlgoNative.stopBackgroundMonitoring();
   engineRunning=false;
   $('start').disabled=false;
   $('stop').disabled=true;
@@ -904,11 +896,17 @@ window.startEngineFromBackground=async function(config){
   try{localStorage.setItem(STORAGE.shares,String(selectedCapitalShares()));localStorage.removeItem('algo_auto_oco_gap_v1');}catch(e){}
   window.totalCapitalUsdt=Number(config.capital);
   window.__backgroundTradingMode=true;
+  $('engineStatus').textContent='استلم محرك الخلفية الإعدادات؛ جارٍ بدء المراقبة.';
+  publishBackgroundStatus();
   await startEngine(true);
  }catch(e){
-  const message=e.message||String(e);
-  engineLog('فشل بدء محرك الخلفية: '+message);
-  if(window.AlgoNative&&window.AlgoNative.reportBackgroundFailure)window.AlgoNative.reportBackgroundFailure(message);
+  engineRunning=false;
+  const message='فشل بدء محرك الخلفية: '+(e.message||e);
+  engineLog(message);
+  $('engineStatus').textContent=message;
+  $('loadmsg').textContent=message;
+  setPhase('فشل التشغيل');
+  if(window.AlgoNative&&window.AlgoNative.updateStatus)window.AlgoNative.updateStatus('المراقبة: فشل بدء المحرك','السبب: '+String(e.message||e),'التداول: متوقف');
  }
 };
 
