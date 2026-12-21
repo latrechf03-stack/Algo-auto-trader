@@ -617,35 +617,27 @@ class MainActivity : Activity() {
         fun startBackgroundMonitoring(configJson: String): Boolean {
             if (!ensureNotificationsEnabled()) return false
 
-            // Do not block the JavaScript bridge thread while Android creates the
-            // foreground service. Dispatch the request to the Activity main thread
-            // and return immediately to the WebView.
-            val intent = Intent(this@MainActivity, MonitoringForegroundService::class.java)
-                .setAction(MonitoringForegroundService.ACTION_START)
-                .putExtra(MonitoringForegroundService.EXTRA_CONFIG, configJson)
+            // Start the service directly from the bridge call. Android permits
+            // Context.startForegroundService from this thread; posting the call
+            // back to the UI thread can leave the WebView waiting for a bridge
+            // response while the Activity is busy processing WebView work.
+            return try {
+                val intent = Intent(this@MainActivity, MonitoringForegroundService::class.java)
+                    .setAction(MonitoringForegroundService.ACTION_START)
+                    .putExtra(MonitoringForegroundService.EXTRA_CONFIG, configJson)
 
-            runOnUiThread {
-                try {
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                        ContextCompat.startForegroundService(this@MainActivity, intent)
-                    } else {
-                        startService(intent)
-                    }
-                    updateApiStatus("تم إرسال طلب تشغيل خدمة المراقبة الخلفية إلى Android")
-                } catch (e: Exception) {
-                    val reason = e.message ?: e.javaClass.simpleName
-                    updateApiStatus("تعذر تشغيل خدمة المراقبة الخلفية: $reason")
-                    runOnUiThread {
-                        if (::web.isInitialized) {
-                            val msg = JSONObject.quote("تعذر تشغيل خدمة الخلفية: $reason")
-                            web.evaluateJavascript(
-                                "document.getElementById('engineStatus').textContent=$msg;", null
-                            )
-                        }
-                    }
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                    ContextCompat.startForegroundService(this@MainActivity, intent)
+                } else {
+                    startService(intent)
                 }
+                updateApiStatus("تم إرسال طلب تشغيل خدمة المراقبة الخلفية إلى Android")
+                true
+            } catch (e: Exception) {
+                val reason = e.message ?: e.javaClass.simpleName
+                updateApiStatus("تعذر تشغيل خدمة المراقبة الخلفية: $reason")
+                false
             }
-            return true
         }
 
         @JavascriptInterface
