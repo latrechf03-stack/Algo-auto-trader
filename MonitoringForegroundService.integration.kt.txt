@@ -1,0 +1,55 @@
+/*
+INTEGRATION PATCH — do not paste this file over the existing service unchanged.
+It shows the lifecycle changes needed in MonitoringForegroundService.kt.
+
+1) Add fields:
+
+private var scannerHost: BackgroundWebViewHost? = null
+private var scannerStarted = false
+
+2) After startForeground(...) succeeds in ACTION_START, call startScannerHost().
+Do not create WebView before startForeground on Android 8+.
+
+3) Add the following methods (the three bridge factories are intentionally
+   project-specific and must be moved out of MainActivity first):
+
+private fun startScannerHost() {
+    if (scannerHost != null) return
+    scannerHost = BackgroundWebViewHost(
+        context = applicationContext,
+        attachBridges = { scannerWebView ->
+            // REQUIRED: attach a Service-owned AlgoNativeBridge here.
+            // REQUIRED: attach LiveTradingBridge(scannerWebView, credentials, engine, gateway).
+            // REQUIRED: attach BinanceReconciliationBridge(scannerWebView, credentials, reconciler).
+            // Never pass an Activity reference into any of these bridges.
+        },
+        onPageReady = { scannerWebView ->
+            // Start only after CSV symbols have been persisted and restored by index.html.
+            scannerWebView.evaluateJavascript(
+                "window.startBackgroundScanner && window.startBackgroundScanner();", null
+            )
+        },
+        onError = { message ->
+            updateStats("{\"qualified\":\"ERR\",\"countdown\":\"scanner\"}")
+        }
+    )
+    scannerHost?.start()
+}
+
+4) In ACTION_STOP and onDestroy, call scannerHost?.destroy(); scannerHost = null.
+
+5) IMPORTANT: the current MainActivity.Bridge is an inner class and calls
+   runOnUiThread/updateBalanceDisplay/Activity fields. It cannot be reused by
+   the Service. Extract the credential encryption/decryption and Binance
+   account-reading functions into an application-scoped repository, then make
+   a new AlgoNativeBridge that reports into the service WebView (not Activity).
+
+6) Do not keep the current Activity WebView scanning simultaneously. MainActivity
+   must become presentation-only. Its START/STOP controls should send explicit
+   service actions. The service must persist the chosen timeframe, CSV symbols,
+   capital-share count and OCO gap before it starts scanning.
+
+7) Never start BUY until the service has restored credentials, read the actual
+   total capital and free Spot USDT, verified CSV, and confirmed live trading is
+   enabled. Do not substitute total balance with Spot free balance.
+*/

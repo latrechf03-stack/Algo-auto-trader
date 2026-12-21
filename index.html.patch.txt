@@ -1,0 +1,41 @@
+/* Add after parseCsvPairs() in index.html. This persists the parsed CSV list,
+   because a service-owned WebView cannot access the Activity's file input value. */
+
+function saveCsvSymbolsForBackground(pairs){
+  localStorage.setItem('algo_bg_csv_symbols_v1', JSON.stringify(pairs));
+}
+function restoreCsvSymbolsForBackground(){
+  try {
+    const raw = localStorage.getItem('algo_bg_csv_symbols_v1');
+    const pairs = JSON.parse(raw || '[]');
+    if (!Array.isArray(pairs) || !pairs.length) return false;
+    csvRequestedSymbols = [...new Set(pairs.map(x => String(x).toUpperCase()))]
+      .filter(x => /^[A-Z0-9]{1,24}USDT$/.test(x));
+    csvFileLoaded = csvRequestedSymbols.length > 0;
+    if (csvFileLoaded) {
+      $('csvPairCount').textContent = String(csvRequestedSymbols.length);
+      $('csvStatus').textContent = 'تمت استعادة القائمة المحفوظة';
+      $('csvPreview').textContent = csvRequestedSymbols.join(' · ');
+    }
+    return csvFileLoaded;
+  } catch (_) { return false; }
+}
+
+/* Inside the successful CSV file-change handler, immediately after:
+   csvRequestedSymbols=pairs; csvFileLoaded=true;
+   add: saveCsvSymbolsForBackground(pairs);
+*/
+
+/* After the CSV change-handler definition, call: */
+restoreCsvSymbolsForBackground();
+
+/* Add this public entry point after startEngine() is defined. The service invokes
+   it after the headless page finishes loading. */
+window.startBackgroundScanner = function(){
+  if (!restoreCsvSymbolsForBackground()) {
+    $('engineStatus').textContent = 'لا توجد قائمة CSV محفوظة؛ افتح الواجهة وارفع CSV ثم ابدأ المراقبة.';
+    return false;
+  }
+  startEngine();
+  return true;
+};
