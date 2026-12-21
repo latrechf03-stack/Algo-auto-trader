@@ -50,4 +50,20 @@ class ExecutionSafetyPolicyTest {
         val parsed = ExecutionSafetyPolicy.parseState("""{"state":"BUY_UNKNOWN"}""")
         assertEquals(BinanceExecutionEngine.TradeState.BUY_UNKNOWN, parsed)
     }
+    @Test
+    fun buyIsAllowedOnlyWhenBothOcoAndReservedCountsAreBelowShareLimit() {
+        assertTrue(ExecutionSafetyPolicy.canStartAnotherPosition(8, 8, 10))
+        assertTrue(ExecutionSafetyPolicy.canStartAnotherPosition(9, 9, 10))
+        assertFalse(ExecutionSafetyPolicy.canStartAnotherPosition(10, 9, 10))
+        assertFalse(ExecutionSafetyPolicy.canStartAnotherPosition(9, 10, 10))
+        assertFalse(ExecutionSafetyPolicy.canStartAnotherPosition(11, 8, 10))
+    }
+
+    @Test
+    fun invalidCountsOrShareLimitFailClosed() {
+        assertFalse(ExecutionSafetyPolicy.canStartAnotherPosition(-1, 0, 10))
+        assertFalse(ExecutionSafetyPolicy.canStartAnotherPosition(0, -1, 10))
+        assertFalse(ExecutionSafetyPolicy.canStartAnotherPosition(0, 0, 0))
+    }
+
 }
