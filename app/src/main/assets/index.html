@@ -368,12 +368,16 @@ function esc(v){
 async function publicJSON(path){
  let last;
  for(const host of ['https://api.binance.com','https://api1.binance.com','https://api2.binance.com']){
+  const controller=new AbortController();
+  const timeout=setTimeout(()=>controller.abort(),12000);
   try{
-   const res=await fetch(host+path,{cache:'no-store'});
+   const res=await fetch(host+path,{cache:'no-store',signal:controller.signal});
    if(!res.ok)throw Error('HTTP '+res.status);
    return await res.json();
   }catch(e){
-   last=e;
+   last=e && e.name==='AbortError'?Error('انتهت مهلة الاتصال مع Binance بعد 12 ثانية'):e;
+  }finally{
+   clearTimeout(timeout);
   }
  }
  throw last||Error('Binance API unavailable');
@@ -792,23 +796,28 @@ async function startEngine(fromBackground=false){
    window.AlgoNative.refreshUsdtBalance();
    for(let i=0;i<40&&!Number.isFinite(window.totalCapitalUsdt);i++)await new Promise(resolve=>setTimeout(resolve,250));
   }
-  $('engineStatus').textContent='المراقبة تعمل على فريم '+timeframeLabel()+'. سيتم تنفيذ الإشارات إذا كان التداول الحقيقي مفعّلاً.';
-  await syncServerClock();
+  $('engineStatus').textContent='جارٍ تجهيز خدمة المراقبة الخلفية على فريم '+timeframeLabel()+'.';
   if(!fromBackground){
    if(!Number.isFinite(window.totalCapitalUsdt)||window.totalCapitalUsdt<=0)throw Error('تعذر قراءة رأس المال من Binance؛ حدّث الرصيد قبل بدء خدمة التداول.');
    const config={symbols:csvRequestedSymbols,timeframe:selectedTimeframe,capital:window.totalCapitalUsdt,capitalShares:selectedCapitalShares(),stopLimitGapPercent:STOP_LIMIT_GAP_PERCENT};
+   // Start the Android foreground service BEFORE waiting for Binance server-time sync.
+   // This guarantees the persistent notification is posted even if the clock endpoint is slow.
    const accepted=window.AlgoNative&&window.AlgoNative.startBackgroundMonitoring&&window.AlgoNative.startBackgroundMonitoring(JSON.stringify(config));
-   if(!accepted)throw Error('تعذر تشغيل خدمة التداول الخلفية.');
+   if(!accepted)throw Error('تعذر إرسال طلب تشغيل خدمة التداول الخلفية.');
    engineRunning=false;
-   $('engineStatus').textContent='خدمة التداول الخلفية نشطة؛ يمكنك إغلاق الواجهة بأمان.';
+   $('engineStatus').textContent='تم إرسال طلب تشغيل خدمة الخلفية؛ جارٍ تهيئة المراقبة.';
    $('start').disabled=true;$('stop').disabled=false;timeframeSelect.disabled=true;$('capitalShares').disabled=true;
-   setConnection(true,'خدمة الخلفية نشطة');publishBackgroundStatus();setPhase('تعمل في الخلفية');
-   engineLog('تم تسليم الماسح ومحرك BUY/OCO إلى خدمة Android المستقلة.');
+   setConnection(true,'جارٍ تشغيل خدمة الخلفية');publishBackgroundStatus();setPhase('تهيئة الخلفية');
+   engineLog('تم إرسال طلب تشغيل خدمة Android؛ يجب أن يظهر إشعار المراقبة أثناء التهيئة.');
    return;
   }
+  await syncServerClock();
   engineLog('بدأت مراقبة '+labelForLog()+' داخل خدمة الخلفية وتمت مزامنة ساعة Binance.');
+  // Run the first cycle immediately, then let Android's foreground service
+  // drive one-second ticks instead of relying on throttled WebView timers.
   await schedulerTick();
-  scheduler=setInterval(schedulerTick,1000);
+   // The Android foreground service starts and owns the native scheduler.
+   // This WebView only provides schedulerTick(); no bridge round-trip is needed.
  }catch(e){
   if(window.AlgoNative&&window.AlgoNative.stopBackgroundMonitoring)window.AlgoNative.stopBackgroundMonitoring();
   engineRunning=false;
